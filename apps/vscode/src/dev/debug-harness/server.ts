@@ -1504,13 +1504,13 @@ async function readBody(req: http.IncomingMessage): Promise<string> {
 const harness = new DebugHarness()
 
 const server = http.createServer(async (req, res) => {
-	res.setHeader("Access-Control-Allow-Origin", "*")
-	res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-	res.setHeader("Access-Control-Allow-Headers", "Content-Type")
-
-	if (req.method === "OPTIONS") {
-		res.writeHead(204)
-		res.end()
+	// This server can evaluate code in the extension host, so web pages must not
+	// reach it. Browsers send Origin on every cross-origin POST, and the Host
+	// check stops DNS rebinding. curl and the debugee are unaffected.
+	const isLocalHost = req.headers.host === `localhost:${PORT}` || req.headers.host === `127.0.0.1:${PORT}`
+	if (req.headers.origin !== undefined || !isLocalHost) {
+		res.writeHead(403, { "Content-Type": "text/plain" })
+		res.end("Forbidden: browser requests are not allowed")
 		return
 	}
 
