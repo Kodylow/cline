@@ -19,6 +19,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { desktopClient } from "@/lib/desktop-client";
+import { isPhone } from "@/lib/phone";
 
 type WorkspaceDirectoryListResult = {
 	environmentId: string;
@@ -47,7 +48,10 @@ export function RemoteDirectoryPicker({
 	onCancel: () => void;
 	onSelect: (path: string) => void;
 }) {
-	const normalizedHome = normalizeRemotePath(homeDir) || "/";
+	const phone = isPhone();
+	const place = phone ? "" : "remote ";
+	// The computer resolves an empty path to its own home folder.
+	const normalizedHome = normalizeRemotePath(homeDir) || (phone ? "" : "/");
 	const [currentPath, setCurrentPath] = useState(normalizedHome);
 	const [requestedPath, setRequestedPath] = useState(normalizedHome);
 	const [parentPath, setParentPath] = useState<string | null>(null);
@@ -127,16 +131,19 @@ export function RemoteDirectoryPicker({
 		<Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onCancel()}>
 			<DialogContent className="gap-4 sm:max-w-xl">
 				<DialogHeader>
-					<DialogTitle>Choose remote workspace</DialogTitle>
+					<DialogTitle>
+						{phone ? "Choose a folder" : "Choose remote workspace"}
+					</DialogTitle>
 					<DialogDescription>
-						Browse directories on the connected SSH host. No local folders are
-						shown here.
+						{phone
+							? "These are the folders on your computer."
+							: "Browse directories on the connected SSH host. No local folders are shown here."}
 					</DialogDescription>
 				</DialogHeader>
 
 				<div className="flex min-w-0 items-center gap-2">
 					<Button
-						aria-label="Remote home directory"
+						aria-label={phone ? "Home directory" : "Remote home directory"}
 						disabled={loading || currentPath === normalizedHome}
 						onClick={() => setRequestedPath(normalizedHome)}
 						size="icon"
@@ -145,7 +152,7 @@ export function RemoteDirectoryPicker({
 						<Home />
 					</Button>
 					<Button
-						aria-label="Parent remote directory"
+						aria-label={`Parent ${place}directory`}
 						disabled={loading || !canGoUp}
 						onClick={() => parentPath && setRequestedPath(parentPath)}
 						size="icon"
@@ -160,7 +167,7 @@ export function RemoteDirectoryPicker({
 						{currentPath}
 					</p>
 					<Button
-						aria-label="Refresh remote directories"
+						aria-label={`Refresh ${place}directories`}
 						disabled={loading}
 						onClick={() => setReloadVersion((version) => version + 1)}
 						size="icon"
@@ -174,7 +181,7 @@ export function RemoteDirectoryPicker({
 					{loading ? (
 						<div className="flex h-52 items-center justify-center gap-2 text-sm text-muted-foreground">
 							<Loader2 className="size-4 animate-spin" />
-							Loading remote directories…
+							Loading {place}directories…
 						</div>
 					) : error ? (
 						<div className="flex h-52 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-destructive">

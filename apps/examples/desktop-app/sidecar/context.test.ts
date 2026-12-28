@@ -1345,6 +1345,80 @@ describe("Code sidecar runtime capabilities", () => {
 		).toEqual([]);
 	});
 
+	it("lets any connected window or phone answer an approval", async () => {
+		const {
+			createSidecarContext,
+			createSidecarRuntimeCapabilities,
+			handleHubLiveEvent,
+			rejectUnattendedToolApprovals,
+		} = await import("./context");
+		const { handleCommand } = await import("./commands");
+		const ctx = createSidecarContext("/workspace/project");
+		const desktop = { data: { canApproveTools: true }, send: vi.fn() };
+		const phone = {
+			data: { canApproveTools: true, phoneDeviceId: "phone-1" },
+			send: vi.fn(),
+		};
+		ctx.wsClients.add(desktop);
+		ctx.wsClients.add(phone);
+		const request = (toolCallId: string) =>
+			createSidecarRuntimeCapabilities(ctx).requestToolApproval?.({
+				sessionId: "sess-1",
+				agentId: "agent-1",
+				conversationId: "conversation-1",
+				iteration: 1,
+				toolCallId,
+				toolName: "run_commands",
+				input: {},
+				policy: { autoApprove: false },
+			});
+		const lastItems = (client: typeof desktop) =>
+			JSON.parse(client.send.mock.calls.at(-1)?.[0]).event.payload.items;
+
+		const first = request("call-1");
+		expect(lastItems(desktop)).toHaveLength(1);
+		const [{ requestId }] = lastItems(phone);
+		await handleCommand(
+			ctx,
+			"respond_tool_approval",
+			{ sessionId: "sess-1", requestId, approved: true },
+			{ connection: phone },
+		);
+		await expect(first).resolves.toEqual({ approved: true });
+		expect(lastItems(desktop)).toEqual([]);
+
+		// A phone going to sleep leaves the question open on the desktop.
+		const second = request("call-2");
+		ctx.wsClients.delete(phone);
+		rejectUnattendedToolApprovals(ctx);
+		expect(ctx.pendingApprovals.size).toBe(1);
+
+		// Another Hub client answering clears the card here.
+		for (const event of ["approval.requested", "approval.resolved"]) {
+			handleHubLiveEvent(ctx, {
+				event,
+				sessionId: "sess-1",
+				payload: {
+					approvalId: "approval-2",
+					toolCallId: "call-2",
+					approved: true,
+				},
+			});
+		}
+		await expect(second).resolves.toMatchObject({ approved: true });
+		expect(lastItems(desktop)).toEqual([]);
+
+		// With no window open, it waits for a paired phone but for nobody else.
+		const third = request("call-3");
+		ctx.wsClients.clear();
+		ctx.phoneAccess = { canReconnect: () => true } as never;
+		rejectUnattendedToolApprovals(ctx);
+		expect(ctx.pendingApprovals.size).toBe(1);
+		ctx.phoneAccess = { canReconnect: () => false } as never;
+		rejectUnattendedToolApprovals(ctx);
+		await expect(third).resolves.toMatchObject({ approved: false });
+	});
+
 	it("keeps an approval visible when its remote acknowledgement fails", async () => {
 		const { createSidecarContext } = await import("./context");
 		const { handleCommand } = await import("./commands");
@@ -1359,7 +1433,7 @@ describe("Code sidecar runtime capabilities", () => {
 				toolCallId: "tool-1",
 				toolName: "run_commands",
 			},
-			owner: cloudClient,
+			local: true,
 			resolve: async () => {
 				throw new Error("hub disconnected");
 			},
@@ -1875,7 +1949,7 @@ describe("disposeSidecarContext attachment cleanup", () => {
 		getEnvironmentContext(ctx, environmentId).pendingApprovals.set(
 			"approval-1",
 			{
-				owner: { data: { canApproveTools: true }, send: vi.fn() },
+				local: true,
 				item: {
 					requestId: "approval-1",
 					sessionId: "session-1",

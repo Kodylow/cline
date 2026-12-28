@@ -20,6 +20,7 @@ const ALL_SETTINGS_SECTIONS = [
 	"Schedules",
 	"Import",
 	"Remote",
+	"Phone",
 	"Debug",
 	"About",
 ] as const;

@@ -188,6 +188,13 @@ workspace with the selected desktop provider, asks the agent to read
 `REMOTE_MARKER.txt`, then verifies the session appears in remote history and
 that its messages can be read back.
 
+## Phone Access
+
+**Settings → Phone** lets a paired phone open this interface in its browser. To try
+it from source, build the interface once with `bun run build:web`, then start the app
+and pair a phone on the same network. The design and its security rules are in
+[sidecar/ARCHITECTURE.md](./sidecar/ARCHITECTURE.md).
+
 ## Web Visual System
 
 The framework-neutral color, typography, radius, and navigation contract lives

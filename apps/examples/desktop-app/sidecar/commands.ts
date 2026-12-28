@@ -133,7 +133,7 @@ import {
 	getEnvironmentContexts,
 	getRuntimeBinding,
 	resolveSidecarAskQuestion,
-	sendEventToClient,
+	sendToolApprovalState,
 } from "./context";
 import { writeDiagnosticsReport } from "./diagnostics";
 import {
@@ -174,6 +174,10 @@ import {
 	sessionLogPath,
 	sharedSessionDataDir,
 } from "./paths";
+import {
+	handlePhoneAccessCommand,
+	PHONE_ACCESS_COMMANDS,
+} from "./phone-access/commands";
 import { listPluginCommands } from "./plugin-commands";
 import {
 	listProjectEntries,
@@ -1989,6 +1993,9 @@ export async function handleCommand(
 		ctx.hubStartup?.start();
 		return ctx.hubStartup?.status ?? null;
 	}
+	if (PHONE_ACCESS_COMMANDS.has(command)) {
+		return handlePhoneAccessCommand(ctx, command, args, options?.connection);
+	}
 	// The transport is published before the Hub is ready. Hold Hub-backed
 	// commands until startup settles, as they waited for the transport before.
 	if (ctx.hubStartup && !isHubIndependentCommand(command)) {
@@ -2498,12 +2505,8 @@ export async function handleCommand(
 			throw new Error("tool approvals require a trusted desktop connection");
 		}
 		return Array.from(ctx.pendingApprovals.values())
-			.filter(
-				(a) =>
-					(!a.owner || a.owner === connection) &&
-					a.item.sessionId === sessionId,
-			)
-			.map((a) => a.item);
+			.filter((approval) => approval.item.sessionId === sessionId)
+			.map((approval) => approval.item);
 	}
 	if (command === "respond_tool_approval") {
 		const sessionId = String(args?.sessionId ?? "").trim();
@@ -2516,8 +2519,8 @@ export async function handleCommand(
 			throw new Error("tool approvals require a trusted desktop connection");
 		}
 		const pending = ctx.pendingApprovals.get(requestId);
-		if (!pending || (pending.owner && pending.owner !== connection)) {
-			throw new Error("tool approval does not belong to this connection");
+		if (!pending) {
+			throw new Error("This tool approval was already answered.");
 		}
 		if (pending.item.sessionId !== sessionId) {
 			throw new Error("tool approval does not belong to this session");
@@ -2529,17 +2532,7 @@ export async function handleCommand(
 				: {}),
 		});
 		ctx.pendingApprovals.delete(requestId);
-		const remaining = Array.from(ctx.pendingApprovals.values())
-			.filter(
-				(a) =>
-					(!a.owner || a.owner === connection) &&
-					a.item.sessionId === sessionId,
-			)
-			.map((a) => a.item);
-		sendEventToClient(ctx, connection, "tool_approval_state", {
-			sessionId,
-			items: remaining,
-		});
+		sendToolApprovalState(ctx, sessionId);
 		return true;
 	}
 	if (command === "poll_ask_questions") {

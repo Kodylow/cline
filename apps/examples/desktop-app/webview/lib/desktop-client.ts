@@ -16,6 +16,7 @@ import type {
 	DesktopTransportResponse,
 	DesktopTransportState,
 } from "@/lib/desktop-transport";
+import { isPhone, reloadIfUnpaired } from "@/lib/phone";
 
 // Lazily import the Tauri invoke API only when available. When running in
 // sidecar/web mode (without Tauri), this module may not exist or the bridge
@@ -532,6 +533,7 @@ class DesktopClient {
 					}
 					this.setTransportState("reconnecting");
 					this.rejectPending("Desktop backend transport closed");
+					if (isPhone()) void reloadIfUnpaired();
 					this.scheduleReconnect();
 				};
 			});
@@ -551,6 +553,7 @@ class DesktopClient {
 				// being respawned by the shell's health check. Keep trying rather
 				// than parking the UI on "unavailable" until the app is relaunched.
 				this.scheduleReconnect();
+				if (isPhone()) void reloadIfUnpaired();
 				throw error;
 			})
 			.finally(() => {

@@ -469,7 +469,7 @@ describe("Cloud sessions sidecar wiring", () => {
 				requestId: "ses-outer:app-1",
 				sessionId: "ses-outer",
 			},
-			owner: { data: { canApproveTools: true }, send: vi.fn() },
+			local: true,
 			resolve: cloudResolve,
 		});
 		ctx.pendingApprovals.set("local-1:app-2", {
@@ -478,7 +478,7 @@ describe("Cloud sessions sidecar wiring", () => {
 				requestId: "local-1:app-2",
 				sessionId: "local-1",
 			},
-			owner: { data: { canApproveTools: true }, send: vi.fn() },
+			local: true,
 			resolve: localResolve,
 		});
 

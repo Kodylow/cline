@@ -3,16 +3,20 @@ import { captureSdkError } from "@cline/shared";
 import type { DesktopTransportRequest } from "../webview/lib/desktop-transport";
 import { MAX_DESKTOP_TRANSPORT_PAYLOAD_BYTES } from "../webview/lib/voice-input-limits";
 import { handleCommand } from "./commands";
+import { abandonComposioConnectsForOwner } from "./composio";
 import {
-	cancelSidecarToolApprovalsForOwner,
+	broadcastEvent,
 	encodeSidecarEvent,
+	rejectUnattendedToolApprovals,
 	sendEvent,
 	syncSidecarApprovalReadiness,
 } from "./context";
-import { abandonComposioConnectsForOwner } from "./composio";
 import { fetchMarketplaceCatalog } from "./marketplace";
 import { cancelMcpOAuthAuthorizationsForOwner } from "./mcp-oauth";
 import { cancelProviderOAuthLoginsForOwner } from "./oauth-login";
+import { PhoneAccess, type PhoneListener } from "./phone-access";
+import { isPhoneCommandAllowed, redactForPhone } from "./phone-access/policy";
+import { readPhoneStartingPoint } from "./phone-access/starting-point";
 import {
 	BunRuntime,
 	SIDECAR_HOST,
@@ -164,6 +168,68 @@ function captureDesktopError(
 	});
 }
 
+async function handleErrorReport(
+	ctx: SidecarContext,
+	req: Request,
+): Promise<Response> {
+	try {
+		const report = (await req.json()) as DesktopClientErrorReport;
+		const operation =
+			typeof report.operation === "string" && report.operation.trim()
+				? report.operation.trim().slice(0, 100)
+				: "webview.unknown";
+		const error = Object.assign(
+			new Error(
+				typeof report.errorMessage === "string"
+					? report.errorMessage
+					: "Unknown desktop webview error",
+			),
+			{
+				name:
+					typeof report.errorType === "string"
+						? report.errorType.slice(0, 100)
+						: "Error",
+			},
+		);
+		const context: Record<string, string | number | boolean> = {};
+		if (typeof report.command === "string") {
+			context.command = report.command.slice(0, 100);
+		}
+		if (
+			typeof report.timeoutMs === "number" &&
+			Number.isFinite(report.timeoutMs)
+		) {
+			context.timeoutMs = report.timeoutMs;
+		}
+		if (typeof report.transportState === "string") {
+			context.transportState = report.transportState.slice(0, 30);
+		}
+		if (typeof report.sourceUrl === "string" && report.sourceUrl.trim()) {
+			context.sourceUrl = report.sourceUrl.slice(0, ERROR_REPORT_FIELD_LIMIT);
+		}
+		if (typeof report.lineno === "number" && Number.isFinite(report.lineno)) {
+			context.lineno = report.lineno;
+		}
+		if (typeof report.colno === "number" && Number.isFinite(report.colno)) {
+			context.colno = report.colno;
+		}
+		if (typeof report.stack === "string" && report.stack.trim()) {
+			context.stack = report.stack.slice(0, ERROR_REPORT_FIELD_LIMIT);
+		}
+		captureDesktopError(
+			ctx,
+			operation,
+			error,
+			context,
+			typeof report.handled === "boolean" ? report.handled : true,
+		);
+		return createJsonResponse(req, { ok: true }, 202);
+	} catch (error) {
+		captureDesktopError(ctx, "webview.error_report", error);
+		return createJsonResponse(req, { ok: false }, 400);
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Bun HTTP + WebSocket server
 // ---------------------------------------------------------------------------
@@ -203,6 +269,27 @@ export function startServer(
 	}
 
 	return { port: server.port, approvalToken };
+}
+
+/** The second, opt-in server that paired phones use. See phone-access/. */
+export function createPhoneAccess(ctx: SidecarContext): PhoneAccess {
+	return new PhoneAccess({
+		listen: (options) => {
+			if (!BunRuntime) throw new Error("sidecar must be run with Bun");
+			return BunRuntime.serve({
+				...options,
+				websocket: createWebSocketHandler(ctx),
+			}) as PhoneListener;
+		},
+		connections: () => ctx.wsClients,
+		startingPoint: () => readPhoneStartingPoint(ctx),
+		reportError: (req) => handleErrorReport(ctx, req),
+		onChange: () => {
+			rejectUnattendedToolApprovals(ctx);
+			broadcastEvent(ctx, "phone_access_changed", {});
+		},
+		log: (message, details) => ctx.logger?.log(message, details),
+	});
 }
 
 export function createFetchHandler(
@@ -266,68 +353,7 @@ export function createFetchHandler(
 			if (!isTrustedRequestOrigin(req)) {
 				return createJsonResponse(req, { ok: false }, 403);
 			}
-			try {
-				const report = (await req.json()) as DesktopClientErrorReport;
-				const operation =
-					typeof report.operation === "string" && report.operation.trim()
-						? report.operation.trim().slice(0, 100)
-						: "webview.unknown";
-				const error = Object.assign(
-					new Error(
-						typeof report.errorMessage === "string"
-							? report.errorMessage
-							: "Unknown desktop webview error",
-					),
-					{
-						name:
-							typeof report.errorType === "string"
-								? report.errorType.slice(0, 100)
-								: "Error",
-					},
-				);
-				const context: Record<string, string | number | boolean> = {};
-				if (typeof report.command === "string") {
-					context.command = report.command.slice(0, 100);
-				}
-				if (
-					typeof report.timeoutMs === "number" &&
-					Number.isFinite(report.timeoutMs)
-				) {
-					context.timeoutMs = report.timeoutMs;
-				}
-				if (typeof report.transportState === "string") {
-					context.transportState = report.transportState.slice(0, 30);
-				}
-				if (typeof report.sourceUrl === "string" && report.sourceUrl.trim()) {
-					context.sourceUrl = report.sourceUrl.slice(
-						0,
-						ERROR_REPORT_FIELD_LIMIT,
-					);
-				}
-				if (
-					typeof report.lineno === "number" &&
-					Number.isFinite(report.lineno)
-				) {
-					context.lineno = report.lineno;
-				}
-				if (typeof report.colno === "number" && Number.isFinite(report.colno)) {
-					context.colno = report.colno;
-				}
-				if (typeof report.stack === "string" && report.stack.trim()) {
-					context.stack = report.stack.slice(0, ERROR_REPORT_FIELD_LIMIT);
-				}
-				captureDesktopError(
-					ctx,
-					operation,
-					error,
-					context,
-					typeof report.handled === "boolean" ? report.handled : true,
-				);
-				return createJsonResponse(req, { ok: true }, 202);
-			} catch (error) {
-				captureDesktopError(ctx, "webview.error_report", error);
-				return createJsonResponse(req, { ok: false }, 400);
-			}
+			return await handleErrorReport(ctx, req);
 		}
 
 		if (url.pathname === "/shutdown" && req.method === "POST") {
@@ -360,6 +386,8 @@ export function createWebSocketHandler(ctx: SidecarContext) {
 		open(ws: SidecarWebSocketClient) {
 			ctx.wsClients.add(ws);
 			void syncSidecarApprovalReadiness(ctx).catch(() => {});
+			if (ws.data?.phoneDeviceId)
+				broadcastEvent(ctx, "phone_access_changed", {});
 			sendEvent(ctx, "host_ready", {
 				pid: process.pid,
 				mode: SIDECAR_MODE,
@@ -369,7 +397,7 @@ export function createWebSocketHandler(ctx: SidecarContext) {
 			}
 			// Replay a pending mismatch so webviews that connect (or reload)
 			// after detection still prompt the user to update and restart.
-			if (ctx.hubBuildMismatch) {
+			if (ctx.hubBuildMismatch && !ws.data?.phoneDeviceId) {
 				ws.send(encodeSidecarEvent("hub_build_mismatch", ctx.hubBuildMismatch));
 			}
 		},
@@ -388,11 +416,29 @@ export function createWebSocketHandler(ctx: SidecarContext) {
 				);
 				return;
 			}
+			const isPhone = Boolean(ws.data?.phoneDeviceId);
+			if (isPhone && !isPhoneCommandAllowed(request.command, request.args)) {
+				ws.send(
+					jsonResponse(
+						request.id,
+						false,
+						undefined,
+						"This is only available on your computer.",
+					),
+				);
+				return;
+			}
 			try {
 				const result = await handleCommand(ctx, request.command, request.args, {
 					connection: ws,
 				});
-				ws.send(jsonResponse(request.id, true, result));
+				ws.send(
+					jsonResponse(
+						request.id,
+						true,
+						isPhone ? redactForPhone(request.command, result) : result,
+					),
+				);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				captureDesktopError(ctx, "command.execute", error, {
@@ -403,7 +449,9 @@ export function createWebSocketHandler(ctx: SidecarContext) {
 		},
 		close(ws: SidecarWebSocketClient) {
 			ctx.wsClients.delete(ws);
-			cancelSidecarToolApprovalsForOwner(ctx, ws);
+			if (ws.data?.phoneDeviceId)
+				broadcastEvent(ctx, "phone_access_changed", {});
+			rejectUnattendedToolApprovals(ctx);
 			void syncSidecarApprovalReadiness(ctx).catch(() => {});
 			// Browser OAuth flows are interactive: if the connection that started
 			// one goes away (webview reload, transport drop), cancel its callback

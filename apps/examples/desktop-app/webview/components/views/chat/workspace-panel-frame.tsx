@@ -49,13 +49,13 @@ export function WorkspacePanelFrame({
 
 	return (
 		<aside
-			className="relative col-start-2 row-span-2 row-start-1 flex min-h-0 border-l border-border bg-background"
+			className="relative col-start-2 row-span-2 row-start-1 flex min-h-0 border-l border-border bg-background phone:fixed phone:inset-x-0 phone:top-[calc(3rem+env(safe-area-inset-top))] phone:bottom-0 phone:z-20 phone:w-full! phone:flex-col phone:border-l-0 phone:pb-[env(safe-area-inset-bottom)]"
 			id={id}
 			style={{ width }}
 		>
 			<div
 				aria-hidden
-				className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/30"
+				className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/30 phone:hidden"
 				onPointerDown={(event) => {
 					dragStateRef.current = { startX: event.clientX, startWidth: width };
 					event.currentTarget.setPointerCapture(event.pointerId);
