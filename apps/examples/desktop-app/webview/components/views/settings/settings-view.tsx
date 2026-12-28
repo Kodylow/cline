@@ -34,6 +34,7 @@ import { isClineManagedProvider } from "@/lib/cline-provider-stage";
 import { desktopClient } from "@/lib/desktop-client";
 import { readModelSelectionStorageFromWindow } from "@/lib/model-selection";
 import { resetOnboarding } from "@/lib/onboarding";
+import { disconnectThisPhone, isPhone } from "@/lib/phone";
 import {
 	getProviderAuthKind,
 	isProviderConnected,
@@ -77,6 +78,7 @@ import { ImportContent } from "./import-view";
 import { KeybindingsContent } from "./keybindings-view";
 import { LocalModelsContent } from "./local-models-view";
 import { NotificationSettings } from "./notification-settings";
+import { PhoneContent } from "./phone-view";
 import {
 	ProviderDetailContent,
 	ProviderListContent,
@@ -637,7 +639,13 @@ export function SettingsView({
 	);
 
 	const content =
-		activeNav === "Providers" ? (
+		isPhone() && activeNav !== "General" ? (
+			<div className="flex h-full items-center justify-center px-8 text-center">
+				<p className="text-sm text-muted-foreground">
+					Change this in Cline on your computer.
+				</p>
+			</div>
+		) : activeNav === "Providers" ? (
 			<>
 				{providerContent}
 				{addProviderDialog}
@@ -668,12 +676,14 @@ export function SettingsView({
 			<ImportContent />
 		) : activeNav === "Remote" ? (
 			<RemoteEnvironmentsContent />
+		) : activeNav === "Phone" ? (
+			<PhoneContent />
 		) : activeNav === "Account" ? (
 			<AccountView />
 		) : activeNav === "About" ? (
 			<AboutContent onOpenConnectors={() => onNavigateSection("Customize")} />
 		) : activeNav === "General" ? (
-			<GeneralSettingsContent />
+			<GeneralSettingsContent phone={isPhone()} />
 		) : activeNav === "Debug" ? (
 			<DebugContent onExportDiagnostics={onExportDiagnostics} />
 		) : (
@@ -705,7 +715,7 @@ const ACCENT_OPTIONS: { id: HubAccent; label: string; swatch: string }[] = [
 	{ id: "ember", label: "Ember", swatch: "oklch(0.6 0.19 33)" },
 ];
 
-function GeneralSettingsContent() {
+function GeneralSettingsContent({ phone }: { phone: boolean }) {
 	const [theme, setTheme] = useState<HubTheme>(() => {
 		if (typeof window === "undefined") return "light";
 		return readStoredHubTheme() ?? readSystemHubTheme();
@@ -761,11 +771,12 @@ function GeneralSettingsContent() {
 	}, []);
 
 	useEffect(() => {
+		if (phone) return;
 		const timeoutId = window.setTimeout(() => {
 			void loadGlobalSettings();
 		}, 0);
 		return () => window.clearTimeout(timeoutId);
-	}, [loadGlobalSettings]);
+	}, [loadGlobalSettings, phone]);
 
 	const updateTelemetryOptOut = async (nextValue: boolean) => {
 		const previousValue = telemetryOptOut;
@@ -853,16 +864,21 @@ function GeneralSettingsContent() {
 	return (
 		<PageFrame>
 			<PageHeader
-				description="Manage desktop preferences for this browser and CLI environment."
+				description={
+					phone
+						? "These only change Cline on this phone. Everything else is in Settings on your computer."
+						: "Manage desktop preferences for this browser and CLI environment."
+				}
 				title="Settings"
 			/>
 			<section className="max-w-344">
-				<NotificationSettings />
+				{phone ? null : <NotificationSettings />}
 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
 					<div className="flex flex-col gap-1">
 						<p className="text-base font-semibold text-foreground">Dark mode</p>
 						<p className="text-sm text-muted-foreground">
-							Keep the desktop interface in dark mode on this browser.
+							Keep the {phone ? "" : "desktop "}interface in dark mode on this{" "}
+							{phone ? "phone" : "browser"}.
 						</p>
 					</div>
 					<Switch
@@ -946,119 +962,177 @@ function GeneralSettingsContent() {
 						))}
 					</div>
 				</div>
-				<div className="flex items-center justify-between gap-5 border-b py-4 max-[720px]:flex-col max-[720px]:items-stretch">
-					<div className="flex flex-col gap-1">
-						<p className="text-base font-semibold text-foreground">App icon</p>
-						<p className="text-sm text-muted-foreground">
-							Pick the icon Cline shows in the {appIconLocation}.
-						</p>
-						{appIconError ? (
-							<p className="mt-2 text-xs text-destructive" role="alert">
-								Failed to change app icon: {appIconError}
-							</p>
-						) : null}
-					</div>
-					<div className="flex shrink-0 items-start gap-2.5">
-						{APP_ICONS.map((icon) => (
-							<button
-								aria-label={icon.label}
-								aria-pressed={appIcon === icon.id}
-								className="group flex flex-col items-center gap-2"
-								key={icon.id}
-								onClick={() => void updateAppIcon(icon.id)}
+				{phone ? (
+					<DisconnectPhoneRow />
+				) : (
+					<>
+						<div className="flex items-center justify-between gap-5 border-b py-4 max-[720px]:flex-col max-[720px]:items-stretch">
+							<div className="flex flex-col gap-1">
+								<p className="text-base font-semibold text-foreground">
+									App icon
+								</p>
+								<p className="text-sm text-muted-foreground">
+									Pick the icon Cline shows in the {appIconLocation}.
+								</p>
+								{appIconError ? (
+									<p className="mt-2 text-xs text-destructive" role="alert">
+										Failed to change app icon: {appIconError}
+									</p>
+								) : null}
+							</div>
+							<div className="flex shrink-0 items-start gap-2.5">
+								{APP_ICONS.map((icon) => (
+									<button
+										aria-label={icon.label}
+										aria-pressed={appIcon === icon.id}
+										className="group flex flex-col items-center gap-2"
+										key={icon.id}
+										onClick={() => void updateAppIcon(icon.id)}
+										type="button"
+									>
+										<img
+											alt=""
+											className={cn(
+												"size-14 rounded-2xl transition-transform group-hover:scale-105",
+												appIcon === icon.id &&
+													"ring-2 ring-ring ring-offset-2 ring-offset-background",
+											)}
+											draggable={false}
+											height={112}
+											src={appIconAssetPath(icon.id)}
+											width={112}
+										/>
+										<span
+											className={cn(
+												"text-xs",
+												appIcon === icon.id
+													? "font-medium text-foreground"
+													: "text-muted-foreground",
+											)}
+										>
+											{icon.label}
+										</span>
+									</button>
+								))}
+							</div>
+						</div>
+						<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
+							<div className="flex flex-col gap-1">
+								<p className="text-base font-semibold text-foreground">
+									Keep CLI up to date
+								</p>
+								<p className="text-sm text-muted-foreground">
+									Automatically update the cline terminal command, which shares
+									your sessions and settings with this app. The app itself
+									updates separately.
+								</p>
+								{autoUpdateError ? (
+									<p className="mt-2 text-xs text-destructive" role="alert">
+										Failed to update CLI auto-update setting: {autoUpdateError}
+									</p>
+								) : null}
+							</div>
+							<Switch
+								aria-label="Keep CLI up to date"
+								checked={autoUpdateEnabled}
+								disabled={autoUpdateLoading || autoUpdateSaving}
+								onCheckedChange={(checked) =>
+									void updateAutoUpdateEnabled(checked)
+								}
+							/>
+						</div>
+						<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
+							<div className="flex flex-col gap-1">
+								<p className="text-base font-semibold text-foreground">
+									Telemetry
+								</p>
+								<p className="text-sm text-muted-foreground">
+									Enable error and usage reports to help improve Cline.
+								</p>
+								{telemetryError ? (
+									<p className="mt-2 text-xs text-destructive" role="alert">
+										Failed to update telemetry setting: {telemetryError}
+									</p>
+								) : null}
+							</div>
+							<Switch
+								aria-label="Telemetry"
+								checked={!telemetryOptOut}
+								disabled={telemetryLoading || telemetrySaving}
+								onCheckedChange={(checked) =>
+									void updateTelemetryOptOut(!checked)
+								}
+							/>
+						</div>
+						<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
+							<div className="flex flex-col gap-1">
+								<p className="text-base font-semibold text-foreground">
+									New user experience
+								</p>
+								<p className="text-sm text-muted-foreground">
+									Replay the first-run experience new users see when they open
+									Cline for the first time.
+								</p>
+							</div>
+							<Button
+								className="w-24 shrink-0"
+								onClick={replayOnboarding}
+								size="sm"
 								type="button"
+								variant="outline"
 							>
-								<img
-									alt=""
-									className={cn(
-										"size-14 rounded-2xl transition-transform group-hover:scale-105",
-										appIcon === icon.id &&
-											"ring-2 ring-ring ring-offset-2 ring-offset-background",
-									)}
-									draggable={false}
-									height={112}
-									src={appIconAssetPath(icon.id)}
-									width={112}
-								/>
-								<span
-									className={cn(
-										"text-xs",
-										appIcon === icon.id
-											? "font-medium text-foreground"
-											: "text-muted-foreground",
-									)}
-								>
-									{icon.label}
-								</span>
-							</button>
-						))}
-					</div>
-				</div>
-				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
-					<div className="flex flex-col gap-1">
-						<p className="text-base font-semibold text-foreground">
-							Keep CLI up to date
-						</p>
-						<p className="text-sm text-muted-foreground">
-							Automatically update the cline terminal command, which shares your
-							sessions and settings with this app. The app itself updates
-							separately.
-						</p>
-						{autoUpdateError ? (
-							<p className="mt-2 text-xs text-destructive" role="alert">
-								Failed to update CLI auto-update setting: {autoUpdateError}
-							</p>
-						) : null}
-					</div>
-					<Switch
-						aria-label="Keep CLI up to date"
-						checked={autoUpdateEnabled}
-						disabled={autoUpdateLoading || autoUpdateSaving}
-						onCheckedChange={(checked) => void updateAutoUpdateEnabled(checked)}
-					/>
-				</div>
-				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
-					<div className="flex flex-col gap-1">
-						<p className="text-base font-semibold text-foreground">Telemetry</p>
-						<p className="text-sm text-muted-foreground">
-							Enable error and usage reports to help improve Cline.
-						</p>
-						{telemetryError ? (
-							<p className="mt-2 text-xs text-destructive" role="alert">
-								Failed to update telemetry setting: {telemetryError}
-							</p>
-						) : null}
-					</div>
-					<Switch
-						aria-label="Telemetry"
-						checked={!telemetryOptOut}
-						disabled={telemetryLoading || telemetrySaving}
-						onCheckedChange={(checked) => void updateTelemetryOptOut(!checked)}
-					/>
-				</div>
-				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
-					<div className="flex flex-col gap-1">
-						<p className="text-base font-semibold text-foreground">
-							New user experience
-						</p>
-						<p className="text-sm text-muted-foreground">
-							Replay the first-run experience new users see when they open Cline
-							for the first time.
-						</p>
-					</div>
-					<Button
-						className="w-24 shrink-0"
-						onClick={replayOnboarding}
-						size="sm"
-						type="button"
-						variant="outline"
-					>
-						<RotateCcw className="size-3" />
-						Replay
-					</Button>
-				</div>
-				<HubPanel />
+								<RotateCcw className="size-3" />
+								Replay
+							</Button>
+						</div>
+						<HubPanel />
+					</>
+				)}
 			</section>
 		</PageFrame>
+	);
+}
+
+function DisconnectPhoneRow() {
+	const [disconnecting, setDisconnecting] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	const disconnect = async () => {
+		setDisconnecting(true);
+		setError(null);
+		try {
+			await disconnectThisPhone();
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+			setDisconnecting(false);
+		}
+	};
+
+	return (
+		<div className="flex flex-col gap-3 border-b py-4">
+			<div className="flex flex-col gap-1">
+				<p className="text-base font-semibold text-foreground">
+					Disconnect this phone
+				</p>
+				<p className="text-sm text-muted-foreground">
+					You'll need a new code from your computer to connect again.
+				</p>
+				{error ? (
+					<p className="text-xs text-destructive" role="alert">
+						{error}
+					</p>
+				) : null}
+			</div>
+			<Button
+				className="self-start"
+				disabled={disconnecting}
+				onClick={() => void disconnect()}
+				size="sm"
+				type="button"
+				variant="outline"
+			>
+				Disconnect
+			</Button>
+		</div>
 	);
 }

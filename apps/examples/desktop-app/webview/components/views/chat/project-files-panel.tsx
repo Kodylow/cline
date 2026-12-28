@@ -845,7 +845,7 @@ export function ProjectFilesPanel({
 	return (
 		<WorkspacePanelFrame id="project-files-panel">
 			<div
-				className="flex shrink-0 flex-col border-r border-border bg-sidebar/40"
+				className="flex shrink-0 flex-col border-r border-border bg-sidebar/40 phone:h-2/5 phone:w-full! phone:border-r-0 phone:border-b"
 				style={{ width: COLUMN_WIDTH }}
 			>
 				<div className="shrink-0 border-b border-border/70 p-2">
@@ -1094,7 +1094,7 @@ export function ProjectFilesPanel({
 								</Button>
 								<Button
 									aria-label="Open in editor"
-									className="size-6"
+									className="size-6 phone:hidden"
 									disabled={opening}
 									onClick={() => void handleOpenInEditor()}
 									size="icon-sm"

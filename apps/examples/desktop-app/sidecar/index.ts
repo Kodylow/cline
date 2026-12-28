@@ -28,7 +28,7 @@ import {
 import { HubStartup } from "./hub-startup";
 import { createDesktopObservability } from "./observability";
 import { resolveWorkspaceRoot } from "./paths";
-import { startServer } from "./server";
+import { createPhoneAccess, startServer } from "./server";
 import { BunRuntime, SIDECAR_HOST, SIDECAR_MODE, SIDECAR_PORT } from "./types";
 
 const SHUTDOWN_TIMEOUT_MS = 5_000;
@@ -140,6 +140,7 @@ async function main(desktopCliPath?: string) {
 		await withTimeout(
 			(async () => {
 				try {
+					ctx.phoneAccess?.dispose();
 					await disposeSidecarContext(ctx, reason);
 				} finally {
 					await observability.dispose();
@@ -222,6 +223,8 @@ async function main(desktopCliPath?: string) {
 	// The webview is reachable now, so it can show Hub startup progress and
 	// failures instead of commands timing out against an unpublished backend.
 	ctx.hubStartup.start();
+	ctx.phoneAccess = createPhoneAccess(ctx);
+	ctx.phoneAccess.start();
 
 	// The watcher's first check only runs after its interval, but a mismatch
 	// that already exists at startup - an older Hub this app attached to

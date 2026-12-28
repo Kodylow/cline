@@ -21,6 +21,7 @@ sidecar/
 ├── chat-session.ts       # Shared-Hub chat session adapter (local + cloud routing)
 ├── cloud-sessions.ts     # Desktop projection of hub-owned cloud sessions
 ├── cline-auth.ts         # Refresh-aware Cline auth token resolution
+├── phone-access/         # Opt-in server for paired phones
 ├── feature-flags.ts      # Cloud sessions gate (env override + settings toggle)
 ├── session-data/         # Shared discovery, messages, artifacts, search helpers
 ├── paths.ts              # Path resolution
@@ -101,7 +102,7 @@ Core while reporting Desktop dimensions (`cline_type: "desktop"`, `platform:
 organization. The shared Hub telemetry singleton is never mutated per session,
 so concurrent CLI and Desktop tasks retain their own attribution.
 
-### 2. Tool Approval — Client-Owned Promise Resolution
+### 2. Tool Approval — In-Memory Promise Resolution
 
 The shared Hub routes approval requests back to the client that created the
 session. Desktop approvals use in-memory promise maps while the webview is
@@ -116,6 +117,11 @@ const pendingApprovals = new Map<string, {
 // When core requests approval → store promise, push to frontend
 // When frontend responds → resolve promise
 ```
+
+Every trusted window and paired phone sees the same open approvals, and the first
+answer wins. Answers from other Hub clients (`approval.resolved`) clear the card
+here. An approval is rejected only when no window is connected and no paired phone
+could come back to answer it.
 
 Cloud sessions project approval snapshots from the shared Hub. Their async
 resolvers send `respondApproval` through the cloud RPC facade; the daemon forwards
@@ -175,6 +181,30 @@ The frontend `desktop-client.ts` connects directly to the sidecar WebSocket:
 - Discovers endpoint from `window.__SIDECAR_WS_ENDPOINT__` or defaults to `ws://127.0.0.1:3126/transport`
 - No Tauri dependency needed
 - Same `invoke()` / `subscribe()` API
+
+### 8. Phone Access — A Second, Opt-In Listener
+
+**Settings → Phone** serves this same interface to paired phones. `phone-access/`
+runs a listener separate from the loopback one: off by default, bound to one private
+or Tailscale address the user picks, never `0.0.0.0` or a public address.
+
+- **Pairing.** The QR code carries a single-use code that lasts five minutes and is
+  discarded after five wrong guesses. Redeeming it sets a random token in an
+  `HttpOnly`, `SameSite=Strict` cookie. Only the token's hash is stored, in
+  `settings/clients/desktop/phone-access.json`.
+- **Requests.** `Host` must match exactly (DNS rebinding), and `Origin` must match on
+  WebSocket upgrades and writes. Unpaired browsers get the pairing page only.
+- **Commands.** `policy.ts` lists what a phone may call, so new commands are
+  desktop-only until added there. Provider settings are stripped from the catalog.
+  This is not a sandbox: a paired phone can start sessions and approve commands.
+- **Plain HTTP.** Browsers do not trust a certificate for a LAN address, so traffic is
+  readable on the local network. Tailscale encrypts it, and the UI says so. Plain HTTP
+  also means no microphone, clipboard or notifications API; `bootstrap.ts` fills in
+  the parts the app needs.
+
+The packaged app embeds the interface in its binary, so `bun.mts` also copies the
+export beside the backend. In the webview, `lib/phone.ts` and the `phone:` CSS variant
+tell the two apart.
 
 ## Command Map
 

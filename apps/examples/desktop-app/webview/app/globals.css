@@ -21,6 +21,34 @@
 	}
 }
 
+/* A paired phone's browser: see lib/phone.ts. */
+@custom-variant phone (html[data-cline-phone] &);
+
+html[data-cline-phone] {
+	--window-title-bar-height: 3rem;
+
+	/* 100vh runs under the browser's toolbars. */
+	&,
+	& body {
+		height: 100dvh;
+		min-height: 0;
+	}
+
+	& [data-mobile="true"][data-sidebar="sidebar"] {
+		padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+	}
+
+	/* Touch has no hover to reveal these, and they float over the next line. */
+	& .cline-chat-message-actions {
+		position: static;
+	}
+
+	/* iOS zooms the page when a field's text is smaller than this. */
+	& :is(input, textarea) {
+		font-size: 16px;
+	}
+}
+
 @layer base {
 	html,
 	body {

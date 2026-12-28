@@ -43,6 +43,7 @@ function createContext(): { ctx: SidecarContext } {
 		hubClient: null,
 		workspaceRoot: "/local/workspace",
 		unsubscribeSessionEvents: null,
+		hubApprovalToolCalls: new Map(),
 		hubBuildMismatch: null,
 	} as SidecarContext;
 	return { ctx };

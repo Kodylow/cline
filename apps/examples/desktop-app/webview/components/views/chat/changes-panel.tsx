@@ -180,7 +180,7 @@ export function ChangesPanel({
 	return (
 		<WorkspacePanelFrame id="changes-panel">
 			<div
-				className="flex shrink-0 flex-col border-r border-border bg-sidebar/40"
+				className="flex shrink-0 flex-col border-r border-border bg-sidebar/40 phone:h-2/5 phone:w-full! phone:border-r-0 phone:border-b"
 				style={{ width: COLUMN_WIDTH }}
 			>
 				<div className="shrink-0 border-b border-border/70 p-2">
@@ -290,7 +290,7 @@ export function ChangesPanel({
 								{selected.status !== "D" ? (
 									<Button
 										aria-label="Open in editor"
-										className="text-muted-foreground"
+										className="text-muted-foreground phone:hidden"
 										onClick={() =>
 											void handleOpenInEditor(absolutePath(selected.path))
 										}

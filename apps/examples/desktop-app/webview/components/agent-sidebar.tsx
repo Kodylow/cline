@@ -34,6 +34,7 @@ import {
 	Search,
 	Settings,
 	SlidersHorizontal,
+	Smartphone,
 	Store,
 	Trash2,
 } from "lucide-react";
@@ -172,6 +173,7 @@ const SETTINGS_SECTION_ICONS = {
 	Schedules: Clock3,
 	Import: Import,
 	Remote: Network,
+	Phone: Smartphone,
 	Account: CircleUserRound,
 	Debug: Bug,
 	About: Info,
@@ -925,7 +927,7 @@ export function AgentSidebar({
 							</HoverCardTrigger>
 							<HoverCardContent
 								align="start"
-								className="w-64 p-3"
+								className="w-64 p-3 phone:hidden"
 								// Clicking the trigger counts as a pointer-down outside the
 								// card, which dismisses it — and the button's focus event
 								// then reopens it, so the card flashes on every click.
@@ -1016,6 +1018,7 @@ export function AgentSidebar({
 						<Button
 							aria-label="Schedule"
 							className={cn(
+								"phone:hidden",
 								view === "settings" &&
 									settingsSection === "Schedules" &&
 									"bg-surface-hover text-sidebar-foreground",
@@ -1031,6 +1034,7 @@ export function AgentSidebar({
 						<Button
 							aria-label="Customize"
 							className={cn(
+								"phone:hidden",
 								customizeSectionOpen &&
 									"bg-surface-hover-lighter text-sidebar-foreground",
 							)}
@@ -1091,7 +1095,7 @@ export function AgentSidebar({
 						</Button>
 					</div>
 				) : view === "settings" ? (
-					<div className="mt-5 min-h-0 flex-1 px-3">
+					<div className="mt-5 min-h-0 flex-1 px-3 phone:invisible">
 						<SettingsSectionNavigation
 							activeSection={settingsSection}
 							collapsed={false}
@@ -1667,7 +1671,7 @@ function ThreadItem({
 							action={
 								<Button
 									aria-label={`Delete ${title}`}
-									className="absolute top-1/2 right-1 size-6 -translate-y-1/2 justify-center px-0 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:text-destructive focus-visible:opacity-100"
+									className="absolute top-1/2 right-1 size-6 -translate-y-1/2 justify-center px-0 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:text-destructive focus-visible:opacity-100 phone:hidden"
 									disabled={pending}
 									onClick={(event) => {
 										event.stopPropagation();
@@ -1687,7 +1691,7 @@ function ThreadItem({
 				<HoverCardContent
 					align="start"
 					avoidCollisions={false}
-					className="w-72 p-3"
+					className="w-72 p-3 phone:hidden"
 					// Same flash-on-click suppression as the logo hover card: a
 					// click on the row is a pointer-down outside the card, and the
 					// dismiss + refocus cycle makes the card blink.

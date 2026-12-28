@@ -144,6 +144,7 @@ import {
 	markOnboardingCompleted,
 	ONBOARDING_RESET_EVENT,
 } from "@/lib/onboarding";
+import { isPhone } from "@/lib/phone";
 import { requestPromptInputFocus } from "@/lib/prompt-input-focus";
 import { isProviderConnected } from "@/lib/provider-connection";
 import {
@@ -581,6 +582,8 @@ function App() {
 	useAppUpdate();
 
 	useEffect(() => {
+		// Both are about setting up the computer.
+		if (isPhone()) return;
 		const onboarded = hasCompletedOnboarding();
 		setShowOnboarding(!onboarded);
 		// Returning users get the catch-up once; first-run users see onboarding
@@ -1121,6 +1124,50 @@ function App() {
 		},
 		[handleOpenSession],
 	);
+	// A locked phone drops its connection and misses what the session did
+	// meanwhile, so reopen the session from its saved history on return.
+	const [phoneRevision, setPhoneRevision] = useState(0);
+	useEffect(() => {
+		if (!isPhone()) return;
+		let dropped = false;
+		return desktopClient.subscribeTransportState((state) => {
+			if (state !== "connected") {
+				dropped ||= state === "reconnecting";
+				return;
+			}
+			if (!dropped) return;
+			dropped = false;
+			const { activeThreadId: threadId, view: currentView } =
+				activeLocationRef.current;
+			const thread = threadsRef.current.find((item) => item.id === threadId);
+			const sessionId = thread?.historySession?.sessionId ?? thread?.sessionId;
+			if (!sessionId || currentView !== "chat") return;
+			void desktopClient
+				.invoke<SessionHistoryItem | null>("get_discovered_session", {
+					environmentId: thread?.environmentId,
+					sessionId,
+				})
+				.then((session) => {
+					const current = activeLocationRef.current;
+					if (
+						!session ||
+						current.activeThreadId !== threadId ||
+						current.view !== "chat"
+					) {
+						return;
+					}
+					dispatchApp({
+						type: "open-session",
+						session,
+						environmentId: session.environmentId,
+					});
+					setPhoneRevision((revision) => revision + 1);
+				})
+				.catch(() => {
+					// The open pane keeps what it has and follows the live stream.
+				});
+		});
+	}, []);
 	const openSessionFromNavigation = useCallback(
 		async (sessionId: string) => {
 			await handleOpenSessionById(sessionId);
@@ -1264,7 +1311,7 @@ function App() {
 				>
 					<div
 						aria-hidden={showOnboarding ? true : undefined}
-						className="flex h-screen w-full overflow-hidden bg-background text-foreground"
+						className="flex h-screen w-full overflow-hidden bg-background text-foreground phone:h-dvh phone:pt-[env(safe-area-inset-top)] phone:pb-[env(safe-area-inset-bottom)]"
 						// The onboarding overlay is opaque and sits on top of the whole
 						// shell; hiding the shell keeps its aurora + animations from
 						// being composited every frame underneath while it still mounts
@@ -1296,7 +1343,7 @@ function App() {
 							<SidebarRail />
 						</Sidebar>
 						<SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-							<SidebarTrigger className="absolute left-20 top-0 z-40 md:hidden" />
+							<SidebarTrigger className="absolute left-20 top-0 z-40 md:hidden phone:top-1.5 phone:left-2 phone:size-9" />
 							<WindowTitleBar />
 							<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
 								{view === "sessions" ? (
@@ -1311,7 +1358,7 @@ function App() {
 										inert={view === "settings" ? true : undefined}
 									>
 										<ChatThreadPane
-											key={`${activeThread.id}:${activeThread.environmentId}`}
+											key={`${activeThread.id}:${activeThread.environmentId}:${phoneRevision}`}
 											stageNoticeVisible={
 												view !== "settings" && !showOnboarding
 											}
@@ -2209,6 +2256,13 @@ function ChatThreadPane({
 			// and offer manual path entry instead of a silent no-op.
 			if (remoteEnvironment) {
 				return await onPickRemoteWorkspaceDirectory(remoteEnvironment);
+			}
+			if (isPhone()) {
+				// The system picker would open on the computer's screen.
+				return await onPickRemoteWorkspaceDirectory({
+					id: environmentId,
+					homeDir: "",
+				});
 			}
 			try {
 				const selected = await desktopClient.invoke<string | null>(

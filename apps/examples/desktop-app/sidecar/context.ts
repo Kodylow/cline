@@ -32,6 +32,7 @@ import {
 } from "./feature-flags";
 import { recordHubActivity } from "./hub-admin";
 import { sessionLogPath } from "./paths";
+import { isPhoneEventAllowed } from "./phone-access/policy";
 import type {
 	LiveSession,
 	PendingAskQuestion,
@@ -139,11 +140,12 @@ export function encodeSidecarEvent(name: string, payload: unknown): string {
 function sendEvent(ctx: SidecarContext, name: string, payload: unknown): void {
 	const encoded = encodeSidecarEvent(name, sessionEventPayload(ctx, payload));
 	for (const client of ctx.wsClients) {
+		if (client.data?.phoneDeviceId && !isPhoneEventAllowed(name)) continue;
 		try {
 			client.send(encoded);
 		} catch {
 			ctx.wsClients.delete(client);
-			cancelSidecarToolApprovalsForOwner(ctx, client);
+			rejectUnattendedToolApprovals(ctx);
 			void syncSidecarApprovalReadiness(ctx).catch((error) =>
 				ctx.logger?.error?.("Hub approval readiness update failed", { error }),
 			);
@@ -162,7 +164,7 @@ export function sendEventToClient(
 		return true;
 	} catch {
 		ctx.wsClients.delete(client);
-		cancelSidecarToolApprovalsForOwner(ctx, client);
+		rejectUnattendedToolApprovals(ctx);
 		void syncSidecarApprovalReadiness(ctx).catch((error) =>
 			ctx.logger?.error?.("Hub approval readiness update failed", { error }),
 		);
@@ -170,13 +172,37 @@ export function sendEventToClient(
 	}
 }
 
-export function cancelSidecarToolApprovalsForOwner(
+function approvalClients(ctx: SidecarContext): SidecarWebSocketClient[] {
+	return [...ctx.wsClients].filter(
+		(client) => client.data?.canApproveTools === true,
+	);
+}
+
+/** Shows a session's open approvals on every window and phone that can answer. */
+export function sendToolApprovalState(
 	ctx: SidecarContext,
-	owner: SidecarWebSocketClient,
+	sessionId: string,
 ): void {
+	const items = [...ctx.pendingApprovals.values()]
+		.filter((approval) => approval.item.sessionId === sessionId)
+		.map((approval) => approval.item);
+	for (const client of approvalClients(ctx)) {
+		sendEventToClient(ctx, client, "tool_approval_state", { sessionId, items });
+	}
+}
+
+/**
+ * Rejects local approvals once nobody is left to answer them. They stay open
+ * while a window is connected or a paired phone can come back, so a phone
+ * going to sleep does not reject a tool call.
+ */
+export function rejectUnattendedToolApprovals(ctx: SidecarContext): void {
+	if (approvalClients(ctx).length > 0 || ctx.phoneAccess?.canReconnect()) {
+		return;
+	}
 	for (const scoped of getEnvironmentContexts(ctx)) {
 		for (const [requestId, pending] of scoped.pendingApprovals) {
-			if (pending.owner !== owner) continue;
+			if (!pending.local) continue;
 			scoped.pendingApprovals.delete(requestId);
 			pending.resolve({
 				approved: false,
@@ -195,9 +221,7 @@ export function syncSidecarApprovalReadiness(
 		.then(async () => {
 			for (const { hubClient } of ctx.runtimeBindings.values()) {
 				await hubClient.updateCapabilities(
-					[...ctx.wsClients].some(
-						(client) => client.data?.canApproveTools === true,
-					)
+					approvalClients(ctx).length > 0
 						? [
 								{
 									name: HUB_CLIENT_TOOL_APPROVAL_CAPABILITY,
@@ -680,6 +704,7 @@ export function createSidecarContext(
 		telemetryUser: observability.telemetryUser,
 		cloudSessionManager: null,
 		hubBuildMismatch: null,
+		hubApprovalToolCalls: new Map(),
 	};
 }
 
@@ -865,10 +890,7 @@ function requestSidecarToolApproval(
 	ctx: SidecarContext,
 	request: ToolApprovalRequest,
 ): Promise<ToolApprovalResult> {
-	const owner = [...ctx.wsClients].find(
-		(client) => client.data?.canApproveTools === true,
-	);
-	if (!owner) {
+	if (approvalClients(ctx).length === 0 && !ctx.phoneAccess?.canReconnect()) {
 		return Promise.resolve({
 			approved: false,
 			reason: "No trusted desktop approval surface is connected",
@@ -888,26 +910,42 @@ function requestSidecarToolApproval(
 				agentId: request.agentId,
 				conversationId: request.conversationId,
 			},
-			owner,
+			local: true,
 			resolve,
 		};
 		ctx.pendingApprovals.set(requestId, pending);
-		const sessionApprovals = Array.from(ctx.pendingApprovals.values())
-			.filter(
-				(approval) =>
-					approval.owner === owner &&
-					approval.item.sessionId === request.sessionId,
-			)
-			.map((approval) => approval.item);
-		if (
-			!sendEventToClient(ctx, owner, "tool_approval_state", {
-				sessionId: request.sessionId,
-				items: sessionApprovals,
-			})
-		) {
-			cancelSidecarToolApprovalsForOwner(ctx, owner);
-		}
+		sendToolApprovalState(ctx, request.sessionId);
 	});
+}
+
+/**
+ * Drops the card for an approval another Hub client (a CLI, an editor) just
+ * answered. Answers given here have already removed theirs.
+ */
+function clearApprovalResolvedElsewhere(
+	ctx: SidecarContext,
+	event: { sessionId?: string; payload?: Record<string, unknown> },
+): void {
+	const approvalId = event.payload?.approvalId;
+	if (typeof approvalId !== "string") return;
+	const toolCallId = ctx.hubApprovalToolCalls.get(approvalId);
+	ctx.hubApprovalToolCalls.delete(approvalId);
+	if (!toolCallId || !event.sessionId) return;
+	for (const [requestId, pending] of ctx.pendingApprovals) {
+		if (
+			!pending.local ||
+			pending.item.sessionId !== event.sessionId ||
+			pending.item.toolCallId !== toolCallId
+		) {
+			continue;
+		}
+		ctx.pendingApprovals.delete(requestId);
+		pending.resolve({
+			approved: event.payload?.approved === true,
+			reason: "Answered in another Cline app",
+		});
+		sendToolApprovalState(ctx, event.sessionId);
+	}
 }
 
 export function handleHubLiveEvent(
@@ -919,7 +957,15 @@ export function handleHubLiveEvent(
 		payload?: Record<string, unknown>;
 	},
 ): void {
+	if (event.event === "approval.resolved") {
+		clearApprovalResolvedElsewhere(ctx, event);
+		return;
+	}
 	if (event.event === "approval.requested") {
+		const { approvalId, toolCallId } = event.payload ?? {};
+		if (typeof approvalId === "string" && typeof toolCallId === "string") {
+			ctx.hubApprovalToolCalls.set(approvalId, toolCallId);
+		}
 		if (typeof event.payload?.agendaTaskId !== "string") return;
 		void handleHubApprovalRequest(ctx, event).catch((error) => {
 			ctx.logger?.error?.("Hub task approval forwarding failed", { error });

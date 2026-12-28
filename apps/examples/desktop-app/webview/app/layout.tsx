@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { DesktopErrorTelemetry } from "@/components/desktop-error-telemetry";
 import { NativeShell } from "@/components/native-shell";
 import { Toaster } from "@/components/ui/toaster";
@@ -9,6 +9,7 @@ import "./globals.css";
 export const metadata: Metadata = {
 	title: "Cline",
 	description: "Build software with Cline.",
+	manifest: "/manifest.webmanifest",
 	icons: {
 		icon: [
 			{
@@ -26,6 +27,12 @@ export const metadata: Metadata = {
 		],
 		apple: "/icon.png",
 	},
+};
+
+// For paired phones: draw behind the notch, and shrink for the keyboard.
+export const viewport: Viewport = {
+	interactiveWidget: "resizes-content",
+	viewportFit: "cover",
 };
 
 export default function RootLayout({

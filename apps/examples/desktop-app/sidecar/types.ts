@@ -12,6 +12,7 @@ import type {
 import type { MessageWithMetadata } from "@cline/llms";
 import type { UserContext } from "@cline/shared";
 import type { HubStartup } from "./hub-startup";
+import type { PhoneAccess } from "./phone-access";
 
 export const LOCAL_ENVIRONMENT_ID = "local";
 
@@ -116,8 +117,12 @@ export type ToolApprovalRequestItem = {
 
 export type PendingToolApproval = {
 	item: ToolApprovalRequestItem;
-	/** Cloud approvals have no local WebSocket owner and may resolve remotely. */
-	owner?: SidecarWebSocketClient;
+	/**
+	 * Waiting on this backend's own windows and phones, any of which may answer.
+	 * Rejected when none of them can. Cloud approvals are not local and may
+	 * resolve remotely.
+	 */
+	local?: boolean;
 	resolve: (result: ToolApprovalResult) => void | Promise<void>;
 };
 
@@ -141,9 +146,13 @@ export type PendingAskQuestion = {
 };
 
 export type SidecarWebSocketClient = {
-	data?: { canApproveTools?: boolean };
+	data?: {
+		canApproveTools?: boolean;
+		/** Set for connections from a paired phone (see phone-access/). */
+		phoneDeviceId?: string;
+	};
 	send: (message: string) => void;
-	close?: () => void;
+	close?: (code?: number, reason?: string) => void;
 };
 
 export type SidecarContext = {
@@ -179,9 +188,15 @@ export type SidecarContext = {
 	hubBuildMismatch: ManagedHubBuildMismatchEvent | null;
 	/** Local Hub setup, which runs after the transport is published. */
 	hubStartup?: HubStartup;
+	phoneAccess?: PhoneAccess;
+	/** Tool call behind each Hub approval, to clear cards answered elsewhere. */
+	hubApprovalToolCalls: Map<string, string>;
 };
 export type BunRuntimeApi = {
-	serve: (options: unknown) => { port: number; stop?: () => void };
+	serve: (options: unknown) => {
+		port: number;
+		stop?: (closeActiveConnections?: boolean) => void;
+	};
 };
 
 export const BunRuntime = (globalThis as { Bun?: BunRuntimeApi }).Bun;

@@ -74,6 +74,7 @@ import {
 	writeModelSelectionStorageToWindow,
 	writeReasoningSelectionToWindow,
 } from "@/lib/model-selection";
+import { isPhone } from "@/lib/phone";
 import { subscribeToPromptInputFocus } from "@/lib/prompt-input-focus";
 import { normalizeProviderId } from "@/lib/provider-id";
 import {
@@ -1568,7 +1569,8 @@ function ChatInputBarImpl({
 							    configured in Settings → Voice; unconfigured users
 							    don't get a dead control. Start with the configured provider;
 							    browser recognition is only a fallback for network failures. */}
-							{transcriptionTarget ? (
+							{/* Browsers block the microphone on plain-HTTP pages. */}
+							{transcriptionTarget && !isPhone() ? (
 								<SpeechInput
 									fallbackOnNetworkError
 									key={`${transcriptionTarget.providerId}:${transcriptionTarget.modelId}`}
