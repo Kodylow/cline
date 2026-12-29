@@ -15,6 +15,7 @@ import { Logger } from "@shared/services/Logger"
 import type { Mode } from "@shared/storage/types"
 import { reasoningEffortFromThinkingBudget } from "@shared/utils/reasoning-support"
 import { ExtensionRegistryInfo } from "@/registry"
+import { ManagedMode } from "@/services/managed-mode/ManagedMode"
 import { buildBedrockProviderConfig } from "./bedrock-config"
 import {
 	type HostClientContext,
@@ -179,7 +180,8 @@ export function buildSdkProviderConfig(
  * existing callers continue to work unchanged.
  */
 export function buildApiHandler(configuration: ApiConfiguration, mode: Mode, options?: BuildApiHandlerOptions): ApiHandler {
-	const providerConfig = buildSdkProviderConfig(configuration, mode, options)
+	const ownConfig = buildSdkProviderConfig(configuration, mode, options)
+	const providerConfig = ManagedMode.get()?.applyToProvider(ownConfig) ?? ownConfig
 	const handler = createHandler(providerConfig)
 	const getModel = handler.getModel.bind(handler)
 

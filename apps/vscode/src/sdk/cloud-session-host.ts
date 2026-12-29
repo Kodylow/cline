@@ -38,6 +38,7 @@ import {
 import { buildCloudSessionSystemPrompt } from "@cline/core/cloud"
 import type { AgentResult, ToolApprovalRequest, ToolApprovalResult } from "@cline/shared"
 import { CLOUD_SESSION_MODE, CLOUD_WORKSPACE_ROOT, type CloudSessionStatus } from "@shared/cloud/cloud-sessions"
+import { ManagedMode } from "@/services/managed-mode/ManagedMode"
 import { Logger } from "@/shared/services/Logger"
 import type { SdkInitialMessages, SdkSessionHost } from "./session-host"
 
@@ -138,6 +139,9 @@ export class CloudSessionHost implements SdkSessionHost {
 	}
 
 	static async connect(options: CloudSessionHostOptions): Promise<CloudSessionHost> {
+		if (ManagedMode.get()) {
+			throw new Error("Your organization doesn't allow cloud tasks: they wouldn't go through its control service.")
+		}
 		const workspaceRoot = options.workspaceRoot ?? CLOUD_WORKSPACE_ROOT
 		const host = new RemoteRuntimeHost({
 			endpoint: options.socketUrl,

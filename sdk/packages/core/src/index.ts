@@ -603,6 +603,18 @@ export {
 	setActiveConnectorSupervisor,
 } from "./services/connectors/connector-supervisor";
 export {
+	CONTROL_SERVICE_GUARD_EXTENSION_NAME,
+	ControlServiceClient,
+	type ControlServiceClientOptions,
+	type ControlServiceDecision,
+	ControlServiceError,
+	type ControlServiceOutcome,
+	type ControlServiceSession,
+	type ControlServiceSignIn,
+	createControlServiceGuardExtension,
+	parseControlServiceUrl,
+} from "./services/control-service";
+export {
 	FeatureFlagsService,
 	type FeatureFlagsServiceOptions,
 	NoOpFeatureFlagsProvider,

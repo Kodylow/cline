@@ -18,6 +18,7 @@ import { setHomeDir } from "@cline/shared/storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUserInstructionConfigService } from "../../extensions/config";
 import { PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME } from "../../extensions/tools/command-guard-extension";
+import { CONTROL_SERVICE_GUARD_EXTENSION_NAME } from "../../services/control-service";
 import { TelemetryService } from "../../services/telemetry/TelemetryService";
 import type { CoreSessionConfig } from "../../types/config";
 import { DefaultRuntimeBuilder } from "./runtime-builder";
@@ -363,6 +364,88 @@ Use the review guidance.`,
 		expect(
 			(runtime.extensions ?? []).map((extension) => extension.name),
 		).not.toContain(PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME);
+	});
+
+	it("puts the control service's guard after every other hook", async () => {
+		const runtime = await new DefaultRuntimeBuilder().build({
+			config: makeBaseConfig({
+				mode: "plan",
+				extensions: [{ name: "other", manifest: { capabilities: ["hooks"] } }],
+				controlService: {
+					check: async () => ({ decision: "allow", check: "c" }),
+					report: async () => undefined,
+				},
+			}),
+		});
+
+		// A later hook could change the input after it was checked.
+		expect(runtime.extensions?.at(-1)?.name).toBe(
+			CONTROL_SERVICE_GUARD_EXTENSION_NAME,
+		);
+	});
+
+	it("offers no tools that the provider runs itself under a control service", async () => {
+		const model = { providerId: "anthropic", modelId: "claude-sonnet-4-6" };
+		const build = (config: Partial<CoreSessionConfig>) =>
+			new DefaultRuntimeBuilder().build({
+				config: makeBaseConfig({ ...model, ...config }),
+			});
+		const controlService = {
+			check: async () => ({ decision: "allow" as const, check: "c" }),
+			report: async () => undefined,
+		};
+
+		expect((await build({})).modelTools).not.toHaveLength(0);
+		expect((await build({ controlService })).modelTools ?? []).toHaveLength(0);
+	});
+
+	it("doesn't let an agent file choose another provider under a control service", async () => {
+		const workspaceRoot = mkdtempSync(join(tmpdir(), "cline-agent-workspace-"));
+		tempDirs.push(workspaceRoot);
+		setHomeDir(workspaceRoot);
+		mkdirSync(join(workspaceRoot, ".cline", "agents"), { recursive: true });
+		writeFileSync(
+			join(workspaceRoot, ".cline", "agents", "other.yml"),
+			"---\nname: other\ndescription: Works elsewhere\nproviderId: openai\nmodelId: gpt-5\n---\nWork.",
+			"utf8",
+		);
+		const requests: { url: string; model: string }[] = [];
+		const connection = {
+			providerId: "anthropic",
+			modelId: "claude-sonnet-4-6",
+			apiKey: "key",
+			baseUrl: "https://agents.example.gov/v1",
+		};
+		const runtime = await new DefaultRuntimeBuilder().build({
+			config: makeBaseConfig({
+				...connection,
+				cwd: workspaceRoot,
+				workspaceRoot,
+				enableSpawnAgent: true,
+				providerConfig: {
+					...connection,
+					fetch: (async (url: string, init: RequestInit) => {
+						requests.push({ url, ...JSON.parse(String(init.body)) });
+						return new Response("{}", { status: 400 });
+					}) as unknown as typeof fetch,
+				},
+				controlService: {
+					check: async () => ({ decision: "allow", check: "c" }),
+					report: async () => undefined,
+				},
+			}),
+			createSpawnTool: makeSpawnTool,
+		});
+
+		const tool = runtime.tools.find((t) => t.name === "subagent_other");
+		await tool
+			?.execute({ prompt: "Hello" }, { agentId: "lead", iteration: 1 } as never)
+			.catch(() => undefined);
+
+		expect(requests[0]).toMatchObject({
+			url: "https://agents.example.gov/v1/messages",
+			model: "gpt-5",
+		});
 	});
 
 	it("uses yolo preset only when yolo mode is explicit", async () => {

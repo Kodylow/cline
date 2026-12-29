@@ -15,6 +15,13 @@ export interface ToolPolicy {
 	 * @default true
 	 */
 	autoApprove?: boolean;
+	/**
+	 * Whether the user has to approve this call in person, even where their own
+	 * settings approve the tool automatically. Set when an organization's rules
+	 * ask for it.
+	 * @default false
+	 */
+	requireUser?: boolean;
 }
 
 // =============================================================================

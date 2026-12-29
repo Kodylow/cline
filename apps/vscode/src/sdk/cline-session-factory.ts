@@ -42,6 +42,7 @@ import { StateManager } from "@/core/storage/StateManager"
 import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
 import { getDistinctId } from "@/services/logging/distinctId"
+import { ManagedMode } from "@/services/managed-mode/ManagedMode"
 import { fetch, fetchWithoutIdleTimeouts } from "@/shared/net"
 import { type BedrockProviderConfig, buildBedrockProviderConfig } from "./bedrock-config"
 import { buildAgentHooks } from "./hooks-adapter"
@@ -1190,7 +1191,7 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		hooks: buildAgentHooks(StateManager.get()),
 	}
 
-	return config
+	return (await ManagedMode.get()?.applyToSession(config)) ?? config
 }
 
 // ---------------------------------------------------------------------------

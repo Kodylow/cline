@@ -36,7 +36,7 @@ export interface ToolApprovalRequest {
 	toolCallId: string
 	toolName: string
 	input: unknown
-	policy: { enabled?: boolean; autoApprove?: boolean }
+	policy: { enabled?: boolean; autoApprove?: boolean; requireUser?: boolean }
 }
 
 export interface SdkInteractionCoordinatorOptions {
@@ -116,7 +116,9 @@ export class SdkInteractionCoordinator {
 	}
 
 	async handleRequestToolApproval(request: ToolApprovalRequest): Promise<{ approved: boolean; reason?: string }> {
-		if (request.policy.autoApprove === true || this.options.shouldAutoApproveTool?.(request) === true) {
+		const isAutoApproved = request.policy.autoApprove === true || this.options.shouldAutoApproveTool?.(request) === true
+		// An organization's rule can want the user's own yes, whatever their settings approve.
+		if (isAutoApproved && request.policy.requireUser !== true) {
 			Logger.log(`[SdkController] Auto-approving tool execution: tool=${request.toolName}`)
 			return { approved: true }
 		}
