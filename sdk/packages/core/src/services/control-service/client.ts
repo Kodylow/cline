@@ -71,6 +71,9 @@ export interface ControlServiceClientOptions {
 	timeoutMs?: number;
 }
 
+/** Names the task that a model request belongs to, like `task` in checks. */
+export const CONTROL_SERVICE_TASK_HEADER = "x-acs-task";
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** The only model endpoints the service has. */
 const MODEL_PATHS = ["/v1/messages/count_tokens", "/v1/messages"];
@@ -142,6 +145,7 @@ export class ControlServiceClient {
 		outcome: ControlServiceOutcome;
 		duration_ms?: number;
 		error?: string;
+		task?: string;
 	}): Promise<void> {
 		await this.request("POST", "/v1/report", outcome);
 	}

@@ -1,4 +1,5 @@
 export {
+	CONTROL_SERVICE_TASK_HEADER,
 	ControlServiceClient,
 	type ControlServiceClientOptions,
 	type ControlServiceDecision,

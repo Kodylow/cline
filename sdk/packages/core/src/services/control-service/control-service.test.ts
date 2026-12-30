@@ -101,7 +101,21 @@ describe("control service guard", () => {
 			check: "c1",
 			outcome: "ran",
 			duration_ms: 12,
+			task: "task-1",
 		});
+	});
+
+	it("names the task as its model requests do", async () => {
+		answer = (path) => ({
+			body: path === "/v1/check" ? { decision: "allow", check: "c1" } : {},
+		});
+		const { hooks } = createControlServiceGuardExtension(client(), "sess-1");
+		await hooks?.beforeTool?.(before);
+		await hooks?.afterTool?.(after({ output: "ok" }));
+		expect(seen.map((s) => (s.body as { task?: string }).task)).toEqual([
+			"sess-1",
+			"sess-1",
+		]);
 	});
 
 	it("skips a refused call and tells the model why", async () => {
