@@ -74,6 +74,26 @@ export interface ControlServiceClientOptions {
 /** Names the task that a model request belongs to, like `task` in checks. */
 export const CONTROL_SERVICE_TASK_HEADER = "x-acs-task";
 
+/** Says that an agent wrote the prompt of a model request, not a person. */
+export const CONTROL_SERVICE_PROMPT_BY_HEADER = "x-acs-prompt-by";
+
+/**
+ * Marks a connection whose prompts no person writes, such as a subagent's.
+ * Connections that don't lead to a control service stay as they are.
+ */
+export function withAgentPrompts<T>(connection: T): T {
+	const headers = (
+		connection as { headers?: Record<string, string> } | undefined
+	)?.headers;
+	if (!headers?.[CONTROL_SERVICE_TASK_HEADER]) {
+		return connection;
+	}
+	return {
+		...connection,
+		headers: { ...headers, [CONTROL_SERVICE_PROMPT_BY_HEADER]: "agent" },
+	};
+}
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** The only model endpoints the service has. */
 const MODEL_PATHS = ["/v1/messages/count_tokens", "/v1/messages"];

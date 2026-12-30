@@ -1,4 +1,5 @@
 import { createHandlerAsync } from "@cline/llms";
+import { withAgentPrompts } from "../../services/control-service/client";
 import type { ProviderConfig } from "../../types/provider-settings";
 
 export async function generateSummary(options: {
@@ -9,10 +10,11 @@ export async function generateSummary(options: {
 	signal?: AbortSignal;
 }) {
 	options.signal?.throwIfAborted();
+	const providerConfig = withAgentPrompts(options.providerConfig);
 	const handler = await createHandlerAsync(
 		options.signal
-			? { ...options.providerConfig, abortSignal: options.signal }
-			: options.providerConfig,
+			? { ...providerConfig, abortSignal: options.signal }
+			: providerConfig,
 	);
 	options.signal?.throwIfAborted();
 	let text = "";

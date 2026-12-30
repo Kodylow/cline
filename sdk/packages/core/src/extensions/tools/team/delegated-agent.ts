@@ -10,6 +10,7 @@ import type {
 	ToolApprovalResult,
 } from "@cline/shared";
 import { SessionRuntime } from "../../../runtime/orchestration/session-runtime-orchestrator";
+import { withAgentPrompts } from "../../../services/control-service/client";
 import {
 	buildSubAgentSystemPrompt,
 	buildTeammateSystemPrompt,
@@ -126,8 +127,11 @@ export function buildDelegatedAgentConfig(
 			? buildTeammateSystemPrompt(options.prompt, runtimeConfig)
 			: buildSubAgentSystemPrompt(options.prompt, runtimeConfig);
 
+	const connection = options.configProvider.getConnectionConfig();
+
 	return {
-		...options.configProvider.getConnectionConfig(),
+		...connection,
+		providerConfig: withAgentPrompts(connection.providerConfig),
 		distinctId: runtimeConfig.distinctId,
 		sessionId: runtimeConfig.sessionId,
 		systemPrompt,

@@ -42,4 +42,33 @@ describe("buildDelegatedAgentConfig", () => {
 		expect(config.distinctId).toBeUndefined();
 		expect(config.sessionId).toBeUndefined();
 	});
+
+	it("tells a control service that an agent wrote the prompt", () => {
+		const headersOf = (headers: Record<string, string>) => {
+			const providerConfig = {
+				providerId: "anthropic",
+				modelId: "claude-sonnet-4-5",
+				headers,
+			};
+			const configProvider = createDelegatedAgentConfigProvider({
+				...providerConfig,
+				providerConfig,
+			});
+			const config = buildDelegatedAgentConfig({
+				kind: "subagent",
+				prompt: "review the diff",
+				tools: [],
+				configProvider,
+			});
+			// The session's own connection still carries what the user writes.
+			expect(providerConfig.headers).toEqual(headers);
+			return (config.providerConfig as typeof providerConfig).headers;
+		};
+
+		expect(headersOf({ "x-acs-task": "sess-1" })).toEqual({
+			"x-acs-task": "sess-1",
+			"x-acs-prompt-by": "agent",
+		});
+		expect(headersOf({ other: "1" })).toEqual({ other: "1" });
+	});
 });

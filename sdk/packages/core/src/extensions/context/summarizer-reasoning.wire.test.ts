@@ -8,6 +8,7 @@ import type { ModelReasoningOption } from "@cline/shared";
 import { describe, expect, it } from "vitest";
 import type { ProviderConfig } from "../../types/provider-settings";
 import { resolveSummarizerConfig } from "./compaction-shared";
+import { generateSummary } from "./summary-generation";
 
 async function summarizerWireBody(
 	session: Omit<ProviderConfig, "providerId" | "modelId" | "fetch">,
@@ -77,5 +78,29 @@ describe("summarizer reasoning on the wire", () => {
 			},
 		);
 		expect(body.reasoning_effort).toBe("none");
+	});
+});
+
+describe("summaries under a control service", () => {
+	it("says that no person wrote the request", async () => {
+		let sent: Headers | undefined;
+		const fetchStub = (async (_input, init) => {
+			sent = new Headers(init?.headers);
+			return new Response("{}", { status: 400 });
+		}) as typeof fetch;
+		await generateSummary({
+			providerConfig: {
+				providerId: "openai-compatible",
+				modelId: "gpt-6-astra",
+				apiKey: "test-key",
+				baseUrl: "https://example.test/v1",
+				fetch: fetchStub,
+				headers: { "x-acs-task": "sess-1" },
+			},
+			systemPrompt: "Summarize.",
+			request: "Conversation",
+		}).catch(() => undefined);
+		expect(sent?.get("x-acs-task")).toBe("sess-1");
+		expect(sent?.get("x-acs-prompt-by")).toBe("agent");
 	});
 });
