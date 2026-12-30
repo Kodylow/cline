@@ -438,9 +438,12 @@ Use the review guidance.`,
 		});
 
 		const tool = runtime.tools.find((t) => t.name === "subagent_other");
-		await tool
-			?.execute({ prompt: "Hello" }, { agentId: "lead", iteration: 1 } as never)
-			.catch(() => undefined);
+		await Promise.resolve(
+			tool?.execute({ prompt: "Hello" }, {
+				agentId: "lead",
+				iteration: 1,
+			} as never),
+		).catch(() => undefined);
 
 		expect(requests[0]).toMatchObject({
 			url: "https://agents.example.gov/v1/messages",
