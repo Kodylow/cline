@@ -852,6 +852,34 @@ describe("prepareLocalRuntimeBootstrap", () => {
 		expect(bootstrap.providerConfig.fetch).toBe(sessionFetch);
 	});
 
+	it("names the task in requests that go through a control service", async () => {
+		const { prepareLocalRuntimeBootstrap } = await import(
+			"./local-runtime-bootstrap"
+		);
+		const headersWith = async (controlService?: object) => {
+			const input = createStartInput();
+			Object.assign(input.config, { controlService });
+			const { providerConfig } = await prepareLocalRuntimeBootstrap({
+				input,
+				sessionId: "sess-controlled",
+				providerSettingsManager: createProviderSettingsManager() as never,
+				defaultTelemetry: undefined,
+				defaultToolPolicies: undefined,
+				onPluginEvent: () => {},
+				onTeamEvent: () => {},
+				createSpawnTool,
+				readSessionMetadata: async () => undefined,
+				writeSessionMetadata: async () => {},
+			});
+			return providerConfig.headers ?? {};
+		};
+		const service = { check: vi.fn(), report: vi.fn() };
+		expect(await headersWith(service)).toMatchObject({
+			"x-acs-task": "sess-controlled",
+		});
+		expect(await headersWith()).not.toHaveProperty("x-acs-task");
+	});
+
 	it("leaves providerConfig.fetch unset when no fetch is supplied", async () => {
 		const { prepareLocalRuntimeBootstrap } = await import(
 			"./local-runtime-bootstrap"

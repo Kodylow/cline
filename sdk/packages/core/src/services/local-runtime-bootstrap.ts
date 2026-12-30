@@ -60,6 +60,7 @@ import {
 	toProviderConfig,
 } from "../types/provider-settings";
 import { resolveWorkspacePath } from "./config";
+import { CONTROL_SERVICE_TASK_HEADER } from "./control-service";
 import {
 	filterExtensionToolRegistrations,
 	resolveDisabledAgentPluginNames,
@@ -250,6 +251,12 @@ function buildProviderConfig(
 	};
 	if (resolvedHeaders) {
 		providerConfig.headers = resolvedHeaders;
+	}
+	if (config.controlService) {
+		providerConfig.headers = {
+			...providerConfig.headers,
+			[CONTROL_SERVICE_TASK_HEADER]: sessionId,
+		};
 	}
 	if (config.knownModels) {
 		providerConfig.knownModels = config.knownModels;

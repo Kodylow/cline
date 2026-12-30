@@ -10,6 +10,7 @@ import {
 	ControlServiceClient,
 	type ControlServiceError,
 	createControlServiceGuardExtension,
+	createReportProblemTool,
 	parseControlServiceUrl,
 } from "./index";
 
@@ -101,7 +102,21 @@ describe("control service guard", () => {
 			check: "c1",
 			outcome: "ran",
 			duration_ms: 12,
+			task: "task-1",
 		});
+	});
+
+	it("names the task as its model requests do", async () => {
+		answer = (path) => ({
+			body: path === "/v1/check" ? { decision: "allow", check: "c1" } : {},
+		});
+		const { hooks } = createControlServiceGuardExtension(client(), "sess-1");
+		await hooks?.beforeTool?.(before);
+		await hooks?.afterTool?.(after({ output: "ok" }));
+		expect(seen.map((s) => (s.body as { task?: string }).task)).toEqual([
+			"sess-1",
+			"sess-1",
+		]);
 	});
 
 	it("skips a refused call and tells the model why", async () => {
@@ -235,6 +250,24 @@ describe("control service client", () => {
 		);
 	});
 
+	it("refuses to work with settings for everyone that it can't follow", async () => {
+		const settings = { model: "claude-test", no_tool_servers: true };
+		answer = () => ({ body: { user: "dev", settings } });
+		expect((await client().session()).settings).toEqual(settings);
+		answer = () => ({ body: { user: "dev" } });
+		expect((await client().session()).settings).toEqual({});
+		for (const bad of [
+			{ no_fun: true },
+			{ toString: true },
+			{ no_telemetry: "yes" },
+			{ model: "" },
+			[],
+		]) {
+			answer = () => ({ body: { user: "dev", settings: bad } });
+			await expect(client().session()).rejects.toThrow(/settings|Update Cline/);
+		}
+	});
+
 	it("only accepts addresses that nobody can listen on", () => {
 		for (const bad of ["http://agents.example.gov", "ftp://x", "agents"]) {
 			expect(() => parseControlServiceUrl(bad)).toThrow();
@@ -245,5 +278,44 @@ describe("control service client", () => {
 		]) {
 			expect(parseControlServiceUrl(good).host).toBeTruthy();
 		}
+	});
+});
+
+describe("problem reports", () => {
+	const problem = {
+		expected: "The build runs",
+		actual: "A rule refuses cargo",
+		workaround: "None",
+	};
+	const context = { sessionId: "task-1", agentId: "a", iteration: 1 };
+
+	it("sends exactly what the user has read, and only then", async () => {
+		const drafts: string[] = [];
+		const tool = (isApproved: boolean) =>
+			createReportProblemTool(client(), async (draft) => {
+				expect(seen).toEqual([]);
+				drafts.push(draft);
+				return isApproved;
+			});
+		expect(await tool(false).execute(problem, context)).toContain(
+			"not to send",
+		);
+		expect(seen).toEqual([]);
+		expect(await tool(true).execute(problem, context)).toContain("was sent");
+		expect(seen).toMatchObject([
+			{ path: "/v1/problems", body: { ...problem, task: "task-1" } },
+		]);
+		for (const text of Object.values(problem)) {
+			expect(drafts[1]).toContain(text);
+		}
+	});
+
+	it("shows no draft that the service wouldn't take", async () => {
+		const tool = createReportProblemTool(client(), async () => {
+			throw new Error("shown");
+		});
+		const long = { ...problem, actual: "x".repeat(301) };
+		await expect(tool.execute(long, context)).rejects.not.toThrow("shown");
+		expect(seen).toEqual([]);
 	});
 });

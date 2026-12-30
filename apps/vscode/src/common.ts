@@ -14,6 +14,7 @@ import { registerClineClientIdentity } from "./services/ClineClientIdentity"
 import { ErrorService } from "./services/error"
 import { featureFlagsService } from "./services/feature-flags"
 import { getDistinctId } from "./services/logging/distinctId"
+import type { TokenStorage } from "./services/managed-mode/ManagedMode"
 import { telemetryService } from "./services/telemetry"
 import { PostHogClientProvider } from "./services/telemetry/providers/posthog/PostHogClientProvider"
 import { ClineTempManager } from "./services/temp"
@@ -27,10 +28,11 @@ import { arePathsEqual } from "./utils/path"
  * Performs intialization for Cline that is common to all platforms.
  *
  * @param context
+ * @param secrets Where a managed build keeps its sign-in
  * @returns The webview provider
  * @throws ClineConfigurationError if endpoints.json exists but is invalid
  */
-export async function initialize(storageContext: StorageContext): Promise<WebviewProvider> {
+export async function initialize(storageContext: StorageContext, secrets?: TokenStorage): Promise<WebviewProvider> {
 	// Configure the shared Logging class to use HostProvider's output channels and debug logger
 	Logger.subscribe((msg: string) => HostProvider.get().logToChannel(msg)) // File system logging
 	Logger.subscribe((msg: string) => HostProvider.env.debugLog({ value: msg })) // Host debug logging
@@ -63,6 +65,11 @@ export async function initialize(storageContext: StorageContext): Promise<Webvie
 			type: ShowMessageType.ERROR,
 			message: "Failed to initialize storage. Please check logs for details or try restarting the client.",
 		})
+	}
+
+	// Before anything below reads settings, as an organization may have locked some.
+	if (secrets) {
+		await ManagedMode.get()?.setStorage(secrets)
 	}
 
 	void registerClineClientIdentity()

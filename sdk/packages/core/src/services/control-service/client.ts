@@ -24,6 +24,26 @@ export interface ControlServiceSession {
 	org_title: string;
 	/** When the sign-in ends, in milliseconds since 1970. */
 	expires_at: number;
+	/** What admins set for everyone. */
+	settings: ControlServiceSettings;
+}
+
+/** Settings that nobody can change here. What isn't set is up to the user. */
+export interface ControlServiceSettings {
+	/** The only model for tasks. */
+	model?: string;
+	/** Tool servers (MCP) that people add themselves are off. */
+	no_tool_servers?: boolean;
+	/** Cline's makers get no usage data. */
+	no_telemetry?: boolean;
+}
+
+/** A problem in an agent's words. Its user reads it before it's sent. */
+export interface ControlServiceProblem {
+	expected: string;
+	actual: string;
+	workaround?: string;
+	task?: string;
 }
 
 export type ControlServiceOutcome = "ran" | "failed" | "not_run";
@@ -71,6 +91,29 @@ export interface ControlServiceClientOptions {
 	timeoutMs?: number;
 }
 
+/** Names the task that a model request belongs to, like `task` in checks. */
+export const CONTROL_SERVICE_TASK_HEADER = "x-acs-task";
+
+/** Says that an agent wrote the prompt of a model request, not a person. */
+export const CONTROL_SERVICE_PROMPT_BY_HEADER = "x-acs-prompt-by";
+
+/**
+ * Marks a connection whose prompts no person writes, such as a subagent's.
+ * Connections that don't lead to a control service stay as they are.
+ */
+export function withAgentPrompts<T>(connection: T): T {
+	const headers = (
+		connection as { headers?: Record<string, string> } | undefined
+	)?.headers;
+	if (!headers?.[CONTROL_SERVICE_TASK_HEADER]) {
+		return connection;
+	}
+	return {
+		...connection,
+		headers: { ...headers, [CONTROL_SERVICE_PROMPT_BY_HEADER]: "agent" },
+	};
+}
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** The only model endpoints the service has. */
 const MODEL_PATHS = ["/v1/messages/count_tokens", "/v1/messages"];
@@ -97,6 +140,40 @@ export function parseControlServiceUrl(value: string): URL {
 	return url;
 }
 
+/** Every setting this client follows, with the type its value has. */
+const SETTINGS: Record<keyof ControlServiceSettings, "string" | "boolean"> = {
+	model: "string",
+	no_tool_servers: "boolean",
+	no_telemetry: "boolean",
+};
+
+/**
+ * Reads the settings for everyone. A service without them sends none.
+ * @throws for a setting that this client doesn't know. Going on without it
+ * would break a rule that admins believe everyone follows.
+ */
+export function parseControlServiceSettings(
+	value: unknown,
+): ControlServiceSettings {
+	const found = value ?? {};
+	if (typeof found !== "object" || Array.isArray(found)) {
+		throw new ControlServiceError(
+			"The control service gave settings that can't be read.",
+		);
+	}
+	for (const [name, setting] of Object.entries(found)) {
+		const type = Object.hasOwn(SETTINGS, name)
+			? SETTINGS[name as keyof ControlServiceSettings]
+			: undefined;
+		if (!type || typeof setting !== type || setting === "") {
+			throw new ControlServiceError(
+				`Your organization has set "${name}" for everyone, and this version of Cline can't follow it. Update Cline.`,
+			);
+		}
+	}
+	return found;
+}
+
 export class ControlServiceClient {
 	readonly url: string;
 
@@ -111,8 +188,17 @@ export class ControlServiceClient {
 	}
 
 	/** Throws unless the service answers and accepts the sign-in. */
-	session(): Promise<ControlServiceSession> {
-		return this.request<ControlServiceSession>("GET", "/v1/session");
+	async session(): Promise<ControlServiceSession> {
+		const found = await this.request<ControlServiceSession>(
+			"GET",
+			"/v1/session",
+		);
+		return { ...found, settings: parseControlServiceSettings(found?.settings) };
+	}
+
+	/** Tells admins about a problem. Only call it with a text that the user has approved. */
+	async tellProblem(problem: ControlServiceProblem): Promise<void> {
+		await this.request("POST", "/v1/problems", problem);
 	}
 
 	/** Asks whether a tool call may go ahead. */
@@ -142,6 +228,7 @@ export class ControlServiceClient {
 		outcome: ControlServiceOutcome;
 		duration_ms?: number;
 		error?: string;
+		task?: string;
 	}): Promise<void> {
 		await this.request("POST", "/v1/report", outcome);
 	}

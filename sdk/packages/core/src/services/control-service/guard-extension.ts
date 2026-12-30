@@ -38,9 +38,17 @@ function outcomeOf(context: AgentAfterToolContext): {
 	return { outcome, error: error.slice(0, LONGEST_ERROR) };
 }
 
+/**
+ * @param sessionId The task, by the same name that its model requests have, so
+ * that the service sees both as one. It stays when a task is resumed, unlike
+ * the conversation id.
+ */
 export function createControlServiceGuardExtension(
 	service: Pick<ControlServiceClient, "check" | "report">,
+	sessionId?: string,
 ): AgentExtension {
+	const taskOf = (context: AgentBeforeToolContext | AgentAfterToolContext) =>
+		sessionId || context.snapshot.conversationId;
 	/** The checks whose outcome isn't reported yet, by tool call. */
 	const open = new Map<string, string>();
 
@@ -52,7 +60,7 @@ export function createControlServiceGuardExtension(
 				tool: context.tool.name,
 				input: context.input,
 				call: context.toolCall.toolCallId,
-				task: context.snapshot.conversationId,
+				task: taskOf(context),
 			});
 			if (decision === "deny") {
 				return {
@@ -83,7 +91,12 @@ export function createControlServiceGuardExtension(
 		// The check itself is on record. If this doesn't arrive, the record shows
 		// an allowed action without an outcome, and the next check fails anyway.
 		await service
-			.report({ check, ...outcomeOf(context), duration_ms: context.durationMs })
+			.report({
+				check,
+				...outcomeOf(context),
+				duration_ms: context.durationMs,
+				task: taskOf(context),
+			})
 			.catch(() => undefined);
 		return undefined;
 	};

@@ -595,7 +595,10 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 		// Last on purpose: a hook after it could change the input that the
 		// control service has checked.
 		const controlServiceGuard = config.controlService
-			? createControlServiceGuardExtension(config.controlService)
+			? createControlServiceGuardExtension(
+					config.controlService,
+					config.sessionId,
+				)
 			: undefined;
 		const injectedExtensions = [
 			userInstructionPlugin,
