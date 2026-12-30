@@ -1,13 +1,22 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
-import type { CoreSessionConfig } from "@cline/core"
-import { ControlServiceClient, ControlServiceError, parseControlServiceUrl } from "@cline/core"
+import type { ControlServiceSettings, CoreSessionConfig } from "@cline/core"
+import {
+	ControlServiceClient,
+	ControlServiceError,
+	createReportProblemTool,
+	parseControlServiceSettings,
+	parseControlServiceUrl,
+	REPORT_PROBLEM_TOOL_NAME,
+} from "@cline/core"
 import type { ProviderConfig } from "@cline/llms"
 import { ClineConfigurationError } from "@/config"
+import { StateManager } from "@/core/storage/StateManager"
 import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
 import { fetch } from "@/shared/net"
 import { ShowMessageType } from "@/shared/proto/host/window"
+import type { RemoteConfigFields } from "@/shared/storage/state-keys"
 import { openExternal } from "@/utils/env"
 import { getGitRemoteUrls } from "@/utils/git"
 
@@ -17,6 +26,9 @@ const TOKEN_KEY = "controlServiceToken"
 const DEFAULT_MODEL_ID = "claude-opus-5-6"
 const PROVIDER_ID = "anthropic"
 const OPEN_BROWSER = "Open browser"
+const SEND_REPORT = "Send"
+/** The settings from the last time, which hold until the service has been asked. */
+const SETTINGS_KEY = "controlServiceSettings"
 
 /** The part of VS Code's SecretStorage that is needed to keep the sign-in. */
 export interface TokenStorage {
@@ -53,6 +65,15 @@ function parseManagedConfig(text: string, file: string): ManagedConfig {
 	return { controlServiceUrl, defaultModelId }
 }
 
+/** What each setting for everyone locks in Cline. The model isn't here, as requests get it from `modelId`. */
+function locksOf(settings: ControlServiceSettings): Partial<RemoteConfigFields> {
+	return {
+		// The first one blocks servers on this machine, the second those elsewhere.
+		...(settings.no_tool_servers ? { mcpMarketplaceEnabled: false, blockPersonalRemoteMCPServers: true } : {}),
+		...(settings.no_telemetry ? { telemetrySetting: "disabled" } : {}),
+	}
+}
+
 /** A git remote as rules match it: host and path, without a user name or token. */
 export function repositoryName(remoteUrl: string): string {
 	const scp = remoteUrl.match(/^(?:[^@/]+@)?([^:/]+):(?!\/)(.+)$/)
@@ -81,6 +102,7 @@ export class ManagedMode {
 
 	private token: string | undefined
 	private storage: TokenStorage | undefined
+	private settings: ControlServiceSettings = {}
 	private pendingSignIn: Promise<void> | undefined
 	private readonly service: ControlServiceClient
 
@@ -118,10 +140,36 @@ export class ManagedMode {
 		return ManagedMode.instance
 	}
 
-	/** Keeps the sign-in between windows. Without storage it ends with this one. */
+	/**
+	 * Keeps the sign-in and the settings for everyone between windows. Without storage they end with this one.
+	 * Call it before anything reads settings, so that what was locked the last time never gets a gap.
+	 */
 	async setStorage(storage: TokenStorage): Promise<void> {
 		this.storage = storage
 		this.token = await storage.get(TOKEN_KEY)
+		const kept = await storage.get(SETTINGS_KEY)
+		try {
+			this.follow(parseControlServiceSettings(kept ? JSON.parse(kept) : undefined))
+		} catch {
+			// The service is asked again before each task, and then nothing starts without good settings.
+		}
+	}
+
+	/** Whether tool servers that the user added may be used. */
+	get allowsToolServers(): boolean {
+		return !this.settings.no_tool_servers
+	}
+
+	private follow(settings: ControlServiceSettings): void {
+		this.settings = settings
+		StateManager.get().setLockedSettings(locksOf(settings))
+	}
+
+	/** Asks the service whether the user is known, and follows the settings that it has for everyone. */
+	private async ask(): Promise<void> {
+		const { settings } = await this.service.session()
+		this.follow(settings)
+		await this.storage?.store(SETTINGS_KEY, JSON.stringify(settings))
 	}
 
 	/**
@@ -132,7 +180,7 @@ export class ManagedMode {
 		// Another window may have signed in meanwhile.
 		this.token = (await this.storage?.get(TOKEN_KEY)) ?? this.token
 		try {
-			await this.service.session()
+			await this.ask()
 		} catch (error) {
 			if (!(error instanceof ControlServiceError && error.isSignedOut)) {
 				throw error
@@ -141,7 +189,7 @@ export class ManagedMode {
 				this.pendingSignIn = undefined
 			})
 			await this.pendingSignIn
-			await this.service.session()
+			await this.ask()
 		}
 	}
 
@@ -167,6 +215,16 @@ export class ManagedMode {
 		this.token = token
 	}
 
+	/** Shows the user a report that an agent drafted. Closing it means no. */
+	private async approveReport(draft: string): Promise<boolean> {
+		const { selectedOption } = await HostProvider.window.showMessage({
+			type: ShowMessageType.INFORMATION,
+			message: "Send this problem report to your organization's admins?",
+			options: { modal: true, detail: `${draft}\n\nYour name and the repository go with it.`, items: [SEND_REPORT] },
+		})
+		return selectedOption === SEND_REPORT
+	}
+
 	/** The same session, but through the service. Other providers, addresses and keys have no effect. */
 	async applyToSession<T extends CoreSessionConfig | (Omit<CoreSessionConfig, "cwd"> & { cwd?: string })>(
 		config: T,
@@ -175,8 +233,12 @@ export class ManagedMode {
 		const origin = remotes.find((r) => r.startsWith("origin: ")) ?? remotes[0]
 		const service = this.service.forRepository(origin && repositoryName(origin.slice(origin.indexOf(": ") + 2)))
 		const modelId = this.modelId(config.providerId, config.modelId)
+		const reportProblem = createReportProblemTool(service, (draft) => this.approveReport(draft))
 		return {
 			...config,
+			// A session can pass here twice.
+			extraTools: [...(config.extraTools ?? []).filter((t) => t.name !== REPORT_PROBLEM_TOOL_NAME), reportProblem],
+			...(this.allowsToolServers ? {} : { disableMcpSettingsTools: true }),
 			providerId: PROVIDER_ID,
 			modelId,
 			apiKey: this.placeholderKey,
@@ -194,6 +256,9 @@ export class ManagedMode {
 	}
 
 	private modelId(providerId: string, modelId: string): string {
+		if (this.settings.model) {
+			return this.settings.model
+		}
 		return providerId === PROVIDER_ID && modelId ? modelId : (this.config.defaultModelId ?? DEFAULT_MODEL_ID)
 	}
 

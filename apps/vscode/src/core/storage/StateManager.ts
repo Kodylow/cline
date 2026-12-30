@@ -55,6 +55,8 @@ export class StateManager {
 	private taskStateCache: Partial<Settings> = {}
 	private sessionOverrideCache: Partial<Settings> = {}
 	private remoteConfigCache: Partial<RemoteConfigFields> = {} as RemoteConfigFields
+	/** Set by an organization's control service. Unlike remote config, a change of account doesn't clear it. */
+	private lockedSettings: Partial<RemoteConfigFields> = {}
 	private secretsCache: Secrets = {} as Secrets
 	private workspaceStateCache: LocalState = {} as LocalState
 
@@ -379,7 +381,18 @@ export class StateManager {
 			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
 		}
 
-		return this.remoteConfigCache
+		return { ...this.remoteConfigCache, ...this.lockedSettings }
+	}
+
+	/**
+	 * Replaces the settings that nobody can change here. They win over everything else, also over remote config, and
+	 * the settings view shows them as locked like those.
+	 */
+	setLockedSettings(settings: Partial<RemoteConfigFields>): void {
+		if (!this.isInitialized) {
+			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
+		}
+		this.lockedSettings = { ...settings }
 	}
 
 	/**
@@ -463,11 +476,14 @@ export class StateManager {
 
 	/**
 	 * Get method for global settings keys - reads from in-memory cache
-	 * Precedence: remote config > session override > task settings > global settings
+	 * Precedence: locked settings > remote config > session override > task settings > global settings
 	 */
 	getGlobalSettingsKey<K extends keyof Settings>(key: K): Settings[K] {
 		if (!this.isInitialized) {
 			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
+		}
+		if (this.lockedSettings[key] !== undefined) {
+			return this.lockedSettings[key] as Settings[K]
 		}
 		if (this.remoteConfigCache[key] !== undefined) {
 			return this.remoteConfigCache[key] as Settings[K]
@@ -487,6 +503,9 @@ export class StateManager {
 	getGlobalStateKey<K extends keyof GlobalState>(key: K): GlobalState[K] {
 		if (!this.isInitialized) {
 			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
+		}
+		if (this.lockedSettings[key] !== undefined) {
+			return this.lockedSettings[key] as GlobalState[K]
 		}
 		if (this.remoteConfigCache[key] !== undefined) {
 			return this.remoteConfigCache[key] as GlobalState[K]
@@ -715,10 +734,10 @@ export class StateManager {
 
 	/**
 	 * Helper to get a setting value with override support
-	 * Precedence: remote config > session override > task settings > global settings
+	 * Precedence: locked settings > remote config > session override > task settings > global settings
 	 */
 	private getSettingWithOverride<K extends keyof Settings>(key: K): Settings[K] {
-		const remoteValue = this.remoteConfigCache[key]
+		const remoteValue = this.lockedSettings[key] ?? this.remoteConfigCache[key]
 		if (remoteValue !== undefined) {
 			return remoteValue
 		}

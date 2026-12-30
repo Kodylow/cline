@@ -543,4 +543,5 @@ export async function loginOpenAICodex(): Promise<OAuthCredentials> {
 	return {}
 }
 
+export { createMcpTools } from "../../../../sdk/packages/core/src/extensions/mcp/tools"
 export { resolveMessageDisplayRole } from "../../../../sdk/packages/core/src/session/user-run-messages"

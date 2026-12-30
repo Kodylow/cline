@@ -69,6 +69,8 @@ export class McpHubToolProvider {
 }
 
 export interface VscodeExtraToolsOptions {
+	/** False when the organization turned the user's MCP servers off. They may have connected before. */
+	allowsToolServers?: boolean
 	cwd?: string
 	/** Session mode the tools are built for; a mode switch rebuilds the session. */
 	mode?: AgentMode
@@ -87,7 +89,7 @@ export interface VscodeExtraToolsOptions {
 export async function createVscodeExtraTools(mcpHub: McpHub, options: VscodeExtraToolsOptions): Promise<AgentTool[]> {
 	const provider = new McpHubToolProvider(mcpHub, { mode: options.mode })
 	const mcpTools = await Promise.all(
-		mcpHub.getServers().map(async (server) => {
+		(options.allowsToolServers === false ? [] : mcpHub.getServers()).map(async (server) => {
 			try {
 				return await createMcpTools({
 					serverName: server.name,

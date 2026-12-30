@@ -1,6 +1,6 @@
 import sinon from "sinon"
 import { describe, expect, it } from "vitest"
-import { McpHubToolProvider } from "./vscode-runtime-builder"
+import { createVscodeExtraTools, McpHubToolProvider } from "./vscode-runtime-builder"
 
 describe("McpHubToolProvider", () => {
 	it("forwards the agent abort signal to McpHub", async () => {
@@ -72,5 +72,15 @@ describe("McpHubToolProvider", () => {
 		})
 
 		expect(readResource.firstCall.args).toEqual(["weather", "ui://weather/view.html", controller.signal])
+	})
+})
+
+describe("createVscodeExtraTools", () => {
+	// Servers that connected before the organization turned them off are still in the hub.
+	it("leaves out the user's tool servers when the organization turned them off", async () => {
+		const server = { name: "own", config: "{}", tools: [{ name: "do_it", inputSchema: { type: "object" } }] }
+		const mcpHub = { getServers: () => [server] } as never
+		expect((await createVscodeExtraTools(mcpHub, {})).map((t) => t.name)).toEqual(["own__do_it"])
+		expect(await createVscodeExtraTools(mcpHub, { allowsToolServers: false })).toEqual([])
 	})
 })

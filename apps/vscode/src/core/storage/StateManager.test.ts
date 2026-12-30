@@ -56,6 +56,15 @@ describe("StateManager initialization", () => {
 		await stateManager.reInitialize()
 		expect(stateManager.getGlobalStateKey("clineVersion")).toBe("updated-version")
 
+		// What an organization locks holds over the user's choice and outlives a change of account.
+		stateManager.setGlobalState("telemetrySetting", "enabled")
+		stateManager.setLockedSettings({ telemetrySetting: "disabled" })
+		stateManager.clearRemoteConfig()
+		expect(stateManager.getGlobalSettingsKey("telemetrySetting")).toBe("disabled")
+		expect(stateManager.getRemoteConfigSettings()).toEqual({ telemetrySetting: "disabled" })
+		stateManager.setLockedSettings({})
+		expect(stateManager.getGlobalSettingsKey("telemetrySetting")).toBe("enabled")
+
 		expect(readDirectory).not.toHaveBeenCalled()
 		expect(watch).not.toHaveBeenCalled()
 		expect(await fs.readFile(agentFile, "utf8")).toBe(legacyConfig)

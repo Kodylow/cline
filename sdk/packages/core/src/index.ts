@@ -610,9 +610,13 @@ export {
 	ControlServiceError,
 	type ControlServiceOutcome,
 	type ControlServiceSession,
+	type ControlServiceSettings,
 	type ControlServiceSignIn,
 	createControlServiceGuardExtension,
+	createReportProblemTool,
+	parseControlServiceSettings,
 	parseControlServiceUrl,
+	REPORT_PROBLEM_TOOL_NAME,
 } from "./services/control-service";
 export {
 	FeatureFlagsService,

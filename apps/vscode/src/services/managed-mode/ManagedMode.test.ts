@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const showMessage = vi.hoisted(() => vi.fn())
 const openExternal = vi.hoisted(() => vi.fn())
+const setLockedSettings = vi.hoisted(() => vi.fn())
+vi.mock("@/core/storage/StateManager", () => ({ StateManager: { get: () => ({ setLockedSettings }) } }))
 vi.mock("@/hosts/host-provider", () => ({ HostProvider: { window: { showMessage } } }))
 vi.mock("@/registry", () => ({ ExtensionRegistryInfo: { version: "1.2.3" } }))
 vi.mock("@/shared/net", () => ({ fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) }))
@@ -21,6 +23,9 @@ let server: Server
 let url: string
 /** The only sign-in that the service knows. */
 let goodToken: string
+/** What admins set for everyone. */
+let settings: Record<string, unknown>
+let problems: number
 let models: { path?: string; authorization?: string; repository?: unknown }[]
 
 const config: CoreSessionConfig = {
@@ -63,6 +68,8 @@ beforeEach(async () => {
 	folder = await mkdtemp(path.join(tmpdir(), "managed-"))
 	goodToken = "good"
 	models = []
+	settings = {}
+	problems = 0
 	server = createServer((request, response) => {
 		const reply = (status: number, body: unknown) => {
 			response.writeHead(status, { "content-type": "application/json" })
@@ -71,7 +78,10 @@ beforeEach(async () => {
 		const isSignedIn = request.headers.authorization === `Bearer ${goodToken}`
 		switch (request.url) {
 			case "/v1/session":
-				return isSignedIn ? reply(200, { user: "dev" }) : reply(401, { error: { message: "Sign in" } })
+				return isSignedIn ? reply(200, { user: "dev", settings }) : reply(401, { error: { message: "Sign in" } })
+			case "/v1/problems":
+				problems++
+				return reply(200, {})
 			case "/v1/device/start":
 				return reply(200, { device_code: "d", user_code: "BCDF-GHJK", url: `${url}/device`, expires_in: 5, interval: 0 })
 			case "/v1/device/token":
@@ -146,6 +156,51 @@ describe("ManagedMode", () => {
 		server.closeAllConnections()
 		await new Promise((done) => server.close(done))
 		await expect(managed.assertReady()).rejects.toThrow("can't be reached")
+	})
+
+	it("follows the settings for everyone, whatever the user chose", async () => {
+		settings = { model: "claude-haiku-5-5", no_tool_servers: true, no_telemetry: true }
+		const { managed, kept } = await start("good")
+		expect(managed.allowsToolServers).toBe(true)
+		await managed.assertReady()
+		expect(managed.allowsToolServers).toBe(false)
+		const own = { ...config, providerId: "anthropic", modelId: "claude-sonnet-5-6" }
+		expect(await managed.applyToSession(own)).toMatchObject({ modelId: "claude-haiku-5-5", disableMcpSettingsTools: true })
+		const locked = { mcpMarketplaceEnabled: false, blockPersonalRemoteMCPServers: true, telemetrySetting: "disabled" }
+		expect(setLockedSettings).toHaveBeenLastCalledWith(locked)
+
+		// The next window has them before it asks, and a change at the service counts with the next task.
+		setLockedSettings.mockClear()
+		await managed.setStorage({ ...storage(), get: async (key) => kept.get(key) })
+		expect(setLockedSettings).toHaveBeenLastCalledWith(locked)
+		settings = {}
+		await managed.assertReady()
+		expect(setLockedSettings).toHaveBeenLastCalledWith({})
+		expect((await managed.applyToSession(own)).modelId).toBe("claude-sonnet-5-6")
+	})
+
+	it("starts nothing with a setting that it can't follow", async () => {
+		settings = { no_fun: true }
+		const { managed } = await start("good")
+		await expect(managed.assertReady()).rejects.toThrow("Update Cline")
+	})
+
+	it("sends an agent's report only when the user says so", async () => {
+		const { managed } = await start("good")
+		const applied = await managed.applyToSession(await managed.applyToSession(config))
+		expect(applied.extraTools).toHaveLength(1)
+		const report = (option?: string) => {
+			showMessage.mockResolvedValue({ selectedOption: option })
+			return applied.extraTools?.[0]?.execute(
+				{ expected: "It builds", actual: "It doesn't" },
+				{ agentId: "a", iteration: 1 },
+			)
+		}
+		await report()
+		expect(showMessage.mock.calls[0]?.[0].options.detail).toContain("It doesn't")
+		expect(problems).toBe(0)
+		await report("Send")
+		expect(problems).toBe(1)
 	})
 
 	it("names repositories without what's secret in their address", () => {
