@@ -39,6 +39,7 @@ import { isWorkspaceTrusted } from "@cline/shared/storage"
 import { StateManager } from "@/core/storage/StateManager"
 import type { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { getDistinctId } from "@/services/logging/distinctId"
+import { ManagedMode } from "@/services/managed-mode/ManagedMode"
 import type { McpHub } from "@/services/mcp/McpHub"
 import { Logger } from "@/shared/services/Logger"
 import type { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
@@ -142,6 +143,8 @@ export class VscodeSessionHost implements SdkSessionHost {
 			if (cwd && !isWorkspaceTrusted(cwd)) {
 				throw new Error(`${cwd} is not a trusted folder. Open it in VS Code and trust it first.`)
 			}
+			const managed = ManagedMode.get()
+			await managed?.assertReady()
 			await options.beforeStartSession?.()
 			// Read only after the readiness gate: it may have atomically replaced
 			// the integration that must be captured by this session.
@@ -176,7 +179,8 @@ export class VscodeSessionHost implements SdkSessionHost {
 						inputWithRemoteConfig.localRuntime?.configExtensions ?? RUNTIME_CONFIG_EXTENSION_KINDS
 					).filter((kind) => kind !== "hooks"),
 				},
-				config,
+				// Last, so that nothing above leads around the control service.
+				config: managed ? await managed.applyToSession(config) : config,
 			}
 		}
 

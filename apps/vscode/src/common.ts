@@ -51,6 +51,9 @@ export async function initialize(storageContext: StorageContext): Promise<Webvie
 	// Throws ClineConfigurationError if config file exists but is invalid
 	const { ClineEndpoint } = await import("./config")
 	await ClineEndpoint.initialize(HostProvider.get().extensionFsPath)
+	// The same goes for builds that are tied to an organization's control service.
+	const { ManagedMode } = await import("./services/managed-mode/ManagedMode")
+	await ManagedMode.initialize(HostProvider.get().extensionFsPath)
 
 	try {
 		await StateManager.initialize(storageContext)

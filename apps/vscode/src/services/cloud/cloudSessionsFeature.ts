@@ -1,5 +1,6 @@
 import { StateManager } from "@/core/storage/StateManager"
 import { featureFlagsService } from "@/services/feature-flags"
+import { ManagedMode } from "@/services/managed-mode/ManagedMode"
 import { clineProviderCapabilities } from "@/shared/cline-provider-stage"
 import { FeatureFlag } from "@/shared/services/feature-flags/feature-flags"
 
@@ -29,6 +30,9 @@ export function isCloudSessionsFeatureAvailable(): boolean {
 
 /** Whether cloud sessions are both available and turned on by the user in Settings. */
 export function isCloudSessionsFeatureEnabled(): boolean {
+	if (ManagedMode.get()) {
+		return false
+	}
 	const override = readCloudSessionsOverride()
 	if (override !== undefined) {
 		return override && isCloudSessionsFeatureAvailable()

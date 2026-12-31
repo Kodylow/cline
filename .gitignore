@@ -39,6 +39,8 @@ coverage-unit
 
 ## Generated files ##
 apps/vscode/src/generated/
+# Turns a build into a managed one, see apps/vscode/src/services/managed-mode
+apps/vscode/managed.json
 apps/vscode/src/shared/proto/
 apps/vscode/webview-ui/src/services/grpc-client.ts
 *.tsbuildinfo

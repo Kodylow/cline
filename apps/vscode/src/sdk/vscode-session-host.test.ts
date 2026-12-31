@@ -20,6 +20,9 @@ vi.mock("@cline/shared/storage", async (importOriginal) => ({
 	isWorkspaceTrusted: mockIsWorkspaceTrusted,
 }))
 
+const mockManaged = vi.hoisted(() => ({ current: undefined as unknown }))
+vi.mock("@/services/managed-mode/ManagedMode", () => ({ ManagedMode: { get: () => mockManaged.current } }))
+
 import { VscodeSessionHost } from "./vscode-session-host"
 
 const startInput: ClineCoreStartInput = {
@@ -73,6 +76,21 @@ describe("VscodeSessionHost telemetry wiring", () => {
 		expect(mockClineCoreCreate.mock.calls[0][0].prepare).toBeUndefined()
 		expect(mockInnerStart.mock.calls[0][0]).toMatchObject({ source: "vscode", config: { telemetry } })
 		await host.dispose()
+	})
+
+	it("starts nothing in a managed build without the control service", async () => {
+		const assertReady = vi.fn().mockRejectedValueOnce(new Error("can't be reached")).mockResolvedValue(undefined)
+		const applyToSession = async (config: object) => ({ ...config, providerId: "managed" })
+		mockManaged.current = { assertReady, applyToSession }
+		try {
+			const host = await VscodeSessionHost.create({ mcpHub: {} as never })
+			await expect(host.start(startInput)).rejects.toThrow("can't be reached")
+			expect(mockInnerStart).not.toHaveBeenCalled()
+			await host.start(startInput)
+			expect(mockInnerStart.mock.calls[0][0].config.providerId).toBe("managed")
+		} finally {
+			mockManaged.current = undefined
+		}
 	})
 
 	it("preserves remote-config telemetry", async () => {

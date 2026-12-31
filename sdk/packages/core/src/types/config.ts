@@ -17,6 +17,7 @@ import type {
 } from "@cline/shared";
 import type { ToolRoutingRule } from "../extensions/tools/model-tool-routing";
 import type { TeamEvent } from "../extensions/tools/team";
+import type { ControlServiceClient } from "../services/control-service";
 import type { ProviderConfig } from "./provider-settings";
 
 export type CoreAgentMode = AgentMode;
@@ -278,6 +279,11 @@ export interface CoreSessionConfig
 	 */
 	agentPluginPaths?: string[];
 	extensions?: AgentConfig["extensions"];
+	/**
+	 * The organization's control service. When set, every tool call of this
+	 * session and its sub-agents needs the service's decision before it runs.
+	 */
+	controlService?: Pick<ControlServiceClient, "check" | "report">;
 	execution?: AgentConfig["execution"];
 	compaction?: CoreCompactionConfig;
 	checkpoint?: CoreCheckpointConfig;

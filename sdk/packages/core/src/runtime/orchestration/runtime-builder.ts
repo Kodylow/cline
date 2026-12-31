@@ -51,6 +51,7 @@ import type { ConfiguredAgentConfig } from "../../extensions/tools/team/configur
 import { loadConfiguredAgentConfigs } from "../../extensions/tools/team/configured-agent-config";
 import { createConfiguredAgentTools } from "../../extensions/tools/team/configured-agent-tool";
 import { createUxVerifierTool } from "../../extensions/tools/team/ux-verification";
+import { createControlServiceGuardExtension } from "../../services/control-service";
 import {
 	filterDisabledTools,
 	isModelToolEnabledGlobally,
@@ -448,8 +449,11 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 		const onTeamEvent = input.onTeamEvent ?? (() => {});
 		const normalized = normalizeConfig(config);
 		const modelTools: ModelTool[] = [];
+		// The provider runs these itself, so a control service could neither check
+		// nor stop them. It refuses requests that offer them.
+		const canUseModelTools = normalized.enableTools && !config.controlService;
 		if (
-			normalized.enableTools &&
+			canUseModelTools &&
 			normalized.mode !== "yolo" &&
 			isModelToolEnabledGlobally("web_search") &&
 			supportsModelTool(
@@ -460,7 +464,7 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 			modelTools.push({ name: "web_search" });
 		}
 		if (
-			normalized.enableTools &&
+			canUseModelTools &&
 			supportsModelTool(
 				{ providerId: config.providerId, modelId: config.modelId },
 				"image_generation",
@@ -588,9 +592,15 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 						telemetry: telemetry ?? config.telemetry,
 					})
 				: undefined;
+		// Last on purpose: a hook after it could change the input that the
+		// control service has checked.
+		const controlServiceGuard = config.controlService
+			? createControlServiceGuardExtension(config.controlService)
+			: undefined;
 		const injectedExtensions = [
 			userInstructionPlugin,
 			planModeCommandGuard,
+			controlServiceGuard,
 		].filter((extension) => extension !== undefined);
 		const runtimeExtensions =
 			injectedExtensions.length > 0
@@ -694,7 +704,14 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 					...filterAvailableTools(
 						createConfiguredAgentTools({
 							configProvider: delegatedAgentConfigProvider,
-							agents: configuredAgents.configs,
+							// Under a control service every agent uses the session's
+							// connection. Another provider could lead around it.
+							agents: config.controlService
+								? configuredAgents.configs.map((agent) => ({
+										...agent,
+										providerId: undefined,
+									}))
+								: configuredAgents.configs,
 							createSubAgentTools: (agent) =>
 								normalized.enableTools
 									? filterToolsForConfiguredAgent(

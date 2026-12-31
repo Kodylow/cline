@@ -57,6 +57,31 @@ describe("SdkInteractionCoordinator", () => {
 		await expect(approvalPromise).resolves.toEqual({ approved: true })
 	})
 
+	it("asks the user in person where an organization's rule wants it, whatever is approved automatically", async () => {
+		const task = createTaskProxy("session-123", vi.fn(), vi.fn())
+		const coordinator = new SdkInteractionCoordinator({
+			messages: new SdkMessageCoordinator({ getTask: () => task }),
+			getSessionId: () => "session-123",
+			postStateToWebview: vi.fn().mockResolvedValue(undefined),
+			shouldAutoApproveTool: () => true,
+		})
+		const request = {
+			agentId: "agent",
+			conversationId: "conversation",
+			iteration: 1,
+			toolCallId: "tool-call",
+			toolName: "read_files",
+			input: { path: ".env" },
+		}
+		await expect(coordinator.handleRequestToolApproval({ ...request, policy: { autoApprove: false } })).resolves.toEqual({
+			approved: true,
+		})
+		const asked = coordinator.handleRequestToolApproval({ ...request, policy: { autoApprove: false, requireUser: true } })
+		await vi.waitFor(() => expect(task.messageStateHandler.getClineMessages()).toHaveLength(1))
+		coordinator.resolvePendingToolApproval(undefined, "noButtonClicked")
+		await expect(asked).resolves.toMatchObject({ approved: false })
+	})
+
 	it("records the real approval row timestamp that the translator reuses", async () => {
 		const task = createTaskProxy("session-123", vi.fn(), vi.fn())
 		const messages = new SdkMessageCoordinator({ getTask: () => task })
